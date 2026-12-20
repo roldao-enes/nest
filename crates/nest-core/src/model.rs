@@ -58,6 +58,7 @@ macro_rules! touch {
     };
 }
 
+// A new record field must be added to this list and to `stamps()` of the same record.
 macro_rules! merge_fields {
     ($a:expr, $b:expr, $($field:ident),+ $(,)?) => { $( $a.$field.merge(&$b.$field); )+ };
 }
@@ -244,7 +245,7 @@ impl Household {
                     location = d.location,
                     recurrence = d.recurrence
                 );
-                r.deleted.set(false, s);
+                touch!(r, s, deleted = false);
             }
         }
         Ok(())
@@ -281,7 +282,7 @@ impl Household {
                     due = d.due,
                     assignee = d.assignee
                 );
-                r.deleted.set(false, s);
+                touch!(r, s, deleted = false);
             }
         }
         Ok(())
@@ -318,8 +319,10 @@ impl Household {
     }
 
     pub fn set_name(&mut self, clock: &mut Clock, now_ms: u64, who: Person, name: String) {
-        let s = clock.tick(now_ms);
-        self.names[who as usize].set(name, s);
+        if self.names[who as usize].value != name {
+            let s = clock.tick(now_ms);
+            self.names[who as usize].set(name, s);
+        }
     }
 
     pub fn merge(&mut self, other: &Household) {
@@ -500,6 +503,46 @@ mod tests {
         ba.merge(&a);
         assert_eq!(ab, ba);
         assert!(ab.live_tasks().is_empty());
+    }
+
+    #[test]
+    fn noop_resave_does_not_undo_a_concurrent_delete() {
+        let mut a = Household::default();
+        let mut ca = clock(1);
+        a.upsert_event(&mut ca, NOW, RecordId(1), ev("e")).unwrap();
+        let mut b = a.clone();
+        let mut cb = clock(2);
+        a.delete_event(&mut ca, NOW + 1, RecordId(1));
+        b.upsert_event(&mut cb, NOW + 5, RecordId(1), ev("e"))
+            .unwrap();
+        let mut ab = a.clone();
+        ab.merge(&b);
+        let mut ba = b.clone();
+        ba.merge(&a);
+        assert_eq!(ab, ba);
+        assert!(ab.live_events().is_empty());
+    }
+
+    #[test]
+    fn delete_then_later_edit_on_other_replica_resurrects() {
+        let mut a = Household::default();
+        let mut ca = clock(1);
+        a.upsert_task(&mut ca, NOW, RecordId(1), task("t")).unwrap();
+        let mut b = a.clone();
+        let mut cb = clock(2);
+        a.delete_task(&mut ca, NOW + 1, RecordId(1));
+        let mut d = task("t");
+        d.done = true;
+        // B has seen the delete (a blind edit never stamps `deleted`), then edits later.
+        b.merge(&a);
+        cb.observe(a.max_stamp().unwrap(), NOW).unwrap();
+        b.upsert_task(&mut cb, NOW + 5, RecordId(1), d).unwrap();
+        let mut ab = a.clone();
+        ab.merge(&b);
+        let mut ba = b.clone();
+        ba.merge(&a);
+        assert_eq!(ab, ba);
+        assert_eq!(ab.live_tasks().len(), 1);
     }
 
     #[test]
