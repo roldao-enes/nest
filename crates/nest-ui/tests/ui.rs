@@ -5,7 +5,7 @@ use nest_core::clock::{Clock, DeviceId, MAX_SKEW_MS};
 use nest_core::model::{EventDraft, Person, RecordId};
 use i_slint_backend_testing::ElementHandle;
 use nest_core::{Household, Settings, Store};
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -52,6 +52,39 @@ fn main_window_exposes_accessible_shell_controls() {
             "missing accessible label {label:?}"
         );
     }
+}
+
+#[test]
+fn calendar_controls_and_errors_are_accessible() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window()
+        .set_size(slint::LogicalSize::new(420.0, 900.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(ui.get_view_month().as_str(), "2027-05");
+
+    for label in ["Previous month", "Next month", "Add event"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
+    let next = ElementHandle::find_by_accessible_label(&ui, "Next month")
+        .next()
+        .expect("next month button");
+    next.invoke_accessible_default_action();
+    assert_eq!(ui.get_view_month().as_str(), "2027-06");
+
+    ui.set_error_text("Invalid date; use YYYY-MM-DD".into());
+    assert!(has_accessible_label(&ui, "Invalid date; use YYYY-MM-DD"));
+
+    let add = ElementHandle::find_by_accessible_label(&ui, "Add event")
+        .next()
+        .expect("add event button");
+    add.invoke_accessible_default_action();
+    assert!(ui.get_editor_open());
 }
 
 #[test]

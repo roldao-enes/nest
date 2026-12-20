@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
 
 // Full-screen form for creating and editing one event.
 export component EventEditor inherits Rectangle {
@@ -18,48 +19,62 @@ export component EventEditor inherits Rectangle {
     callback delete-event(int);
     callback cancel-edit();
 
-    background: #fafafa;
+    background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: 16px;
-            spacing: 8px;
+            padding: Theme.space-lg;
+            spacing: Theme.space-md;
             alignment: start;
 
-            Text {
+            PageTitle {
                 text: root.editor-id > 0 ? "Edit event" : "New event";
-                font-size: 24px;
-                font-weight: 700;
             }
 
-            Text {
-                text: "Title";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.editor-title;
-                placeholder-text: "Title";
-                height: 48px;
-            }
-
-            Text {
-                text: "Start (YYYY-MM-DD HH:MM)";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.editor-start;
-                placeholder-text: "2027-05-10 09:00";
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Title"; }
+                LineEdit {
+                    text <=> root.editor-title;
+                    placeholder-text: "Title";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            Text {
-                text: "End (YYYY-MM-DD HH:MM)";
-                font-size: 14px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Start"; }
+                Text {
+                    text: "YYYY-MM-DD HH:MM";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                }
+                LineEdit {
+                    text <=> root.editor-start;
+                    placeholder-text: "2027-05-10 09:00";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
-            LineEdit {
-                text <=> root.editor-end;
-                placeholder-text: "2027-05-10 10:00";
-                height: 48px;
+
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "End"; }
+                Text {
+                    text: "YYYY-MM-DD HH:MM";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                }
+                LineEdit {
+                    text <=> root.editor-end;
+                    placeholder-text: "2027-05-10 10:00";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
             CheckBox {
@@ -68,60 +83,67 @@ export component EventEditor inherits Rectangle {
                 height: 48px;
             }
 
-            Text {
-                text: "Location";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.editor-location;
-                placeholder-text: "Location";
-                height: 48px;
-            }
-
-            Text {
-                text: "Notes";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.editor-notes;
-                placeholder-text: "Notes";
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Location"; }
+                LineEdit {
+                    text <=> root.editor-location;
+                    placeholder-text: "Location";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            Text {
-                text: "Repeats";
-                font-size: 14px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Notes"; }
+                TextEdit {
+                    text <=> root.editor-notes;
+                    placeholder-text: "Notes";
+                    height: 88px;
+                    horizontal-stretch: 1;
+                }
             }
-            ComboBox {
-                model: ["None", "Daily", "Weekly", "Monthly", "Yearly"];
-                current-index <=> root.editor-recurrence;
-                height: 48px;
+
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Repeats"; }
+                ComboBox {
+                    model: ["None", "Daily", "Weekly", "Monthly", "Yearly"];
+                    current-index <=> root.editor-recurrence;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
             if root.editor-recurrence > 0 : VerticalBox {
-                spacing: 8px;
+                spacing: Theme.space-xs;
                 alignment: start;
 
+                FieldLabel { text: "Repeat until"; }
                 Text {
-                    text: "Repeat until (YYYY-MM-DD, optional)";
-                    font-size: 14px;
+                    text: "YYYY-MM-DD, optional";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
                 }
                 LineEdit {
                     text <=> root.editor-recurrence-until;
                     placeholder-text: "YYYY-MM-DD";
                     height: 48px;
+                    horizontal-stretch: 1;
                 }
             }
 
-            if root.error-text != "" : Text {
+            ErrorBanner {
                 text: root.error-text;
-                color: #c62828;
-                wrap: word-wrap;
             }
 
             HorizontalBox {
                 height: 48px;
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 Button {
                     text: "Cancel";
