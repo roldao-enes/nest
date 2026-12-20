@@ -2,18 +2,40 @@
 //! Headless UI test: runs the real window against Slint's testing backend (no display needed).
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
 
+use nest_core::Store;
+use nest_core::clock::{Clock, DeviceId};
+use nest_core::model::{EventDraft, RecordId};
+
 #[test]
-fn saving_a_note_persists_it() {
+fn window_shows_the_live_event_count() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
 
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
-    assert_eq!(ui.get_launches(), 1);
-    ui.invoke_save("hello".into());
-    assert_eq!(ui.get_status(), "Saved");
+    assert_eq!(ui.get_event_count(), 0);
     drop(ui);
 
+    let store = Store::open(dir.path()).unwrap();
+    let mut household = store.load_household().unwrap();
+    household
+        .upsert_event(
+            &mut Clock::new(DeviceId(1), None),
+            10,
+            RecordId(1),
+            EventDraft {
+                title: "Dentist".into(),
+                start_ms: 0,
+                end_ms: 1,
+                all_day: false,
+                zone: "UTC".into(),
+                notes: String::new(),
+                location: String::new(),
+                recurrence: None,
+            },
+        )
+        .unwrap();
+    store.save_household(&household).unwrap();
+
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
-    assert_eq!(ui.get_launches(), 2);
-    assert_eq!(ui.get_note(), "hello");
+    assert_eq!(ui.get_event_count(), 1);
 }

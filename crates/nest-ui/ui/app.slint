@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
+import { VerticalBox } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "Nest";
@@ -7,10 +7,7 @@ export component MainWindow inherits Window {
     preferred-height: 360px;
     min-width: 320px;
 
-    in property <int> launches;
-    in property <string> status;
-    in-out property <string> note;
-    callback save(string);
+    in property <int> event-count;
 
     VerticalBox {
         alignment: start;
@@ -24,20 +21,7 @@ export component MainWindow inherits Window {
             accessible-role: none;
         }
         Text {
-            text: "Started \{root.launches} time(s) on this device.";
-            wrap: word-wrap;
-        }
-        note-input := LineEdit {
-            text <=> root.note;
-            placeholder-text: "Write a note";
-            accessible-label: "Note";
-        }
-        save-button := Button {
-            text: "Save note";
-            clicked => { root.save(note-input.text); }
-        }
-        status-text := Text {
-            text: root.status;
+            text: "\{root.event-count} event(s) in the household.";
             wrap: word-wrap;
         }
     }

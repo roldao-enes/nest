@@ -15,11 +15,7 @@ fn main() {
                 .next()
                 .map_or_else(nest_ui::desktop_data_dir, Into::into);
             match nest_core::self_check(&dir) {
-                Ok(state) => println!(
-                    "self-check ok ({} launch(es) in {})",
-                    state.launches,
-                    dir.display()
-                ),
+                Ok(_) => println!("self-check ok ({})", dir.display()),
                 Err(error) => {
                     eprintln!("self-check failed: {error}");
                     std::process::exit(1);

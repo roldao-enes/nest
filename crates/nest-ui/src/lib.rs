@@ -2,8 +2,7 @@
 //! The Slint UI and the entry points for each platform. Logic belongs in `nest-core`;
 //! this crate only wires it to widgets.
 
-use nest_core::{AppState, Store};
-use slint::ComponentHandle;
+use nest_core::Store;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
@@ -26,24 +25,9 @@ pub fn build_window(data_dir: PathBuf) -> Result<MainWindow, Error> {
 
 /// Builds the window on any [`Store`]: the one place UI and logic are wired together.
 pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
-    let state = store.record_launch()?;
+    let household = store.load_household()?;
     let ui = MainWindow::new().map_err(|e| Error::Ui(e.to_string()))?;
-    ui.set_launches(i32::try_from(state.launches).unwrap_or(i32::MAX));
-    ui.set_note(state.note.clone().into());
-
-    let weak = ui.as_weak();
-    ui.on_save(move |note| {
-        let result = store.save(&AppState {
-            note: note.to_string(),
-            ..store.load().unwrap_or_default()
-        });
-        if let Some(ui) = weak.upgrade() {
-            ui.set_status(match result {
-                Ok(()) => "Saved".into(),
-                Err(error) => format!("Could not save: {error}").into(),
-            });
-        }
-    });
+    ui.set_event_count(i32::try_from(household.live_events().len()).unwrap_or(i32::MAX));
     Ok(ui)
 }
 
