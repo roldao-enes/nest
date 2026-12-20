@@ -2,6 +2,8 @@
 //! Application logic with no UI and no platform code, so it is trivially testable and shared by
 //! the desktop, Android, iOS and web builds. Put your domain here; keep Slint out of this crate.
 
+pub mod clock;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
