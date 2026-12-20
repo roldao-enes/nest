@@ -4,6 +4,7 @@
 
 pub mod clock;
 pub mod field;
+pub mod model;
 
 use std::fs;
 use std::io;
