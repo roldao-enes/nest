@@ -233,6 +233,7 @@ impl Household {
                 self.events.insert(id, EventRec::new(d, s));
             }
             Some(r) => {
+                let changed = r.draft() != d;
                 touch!(
                     r,
                     s,
@@ -245,7 +246,9 @@ impl Household {
                     location = d.location,
                     recurrence = d.recurrence
                 );
-                touch!(r, s, deleted = false);
+                if changed || r.deleted.value {
+                    r.deleted.set(false, s);
+                }
             }
         }
         Ok(())
@@ -273,6 +276,7 @@ impl Household {
                 self.tasks.insert(id, TaskRec::new(d, s));
             }
             Some(r) => {
+                let changed = r.draft() != d;
                 touch!(
                     r,
                     s,
@@ -282,7 +286,9 @@ impl Household {
                     due = d.due,
                     assignee = d.assignee
                 );
-                touch!(r, s, deleted = false);
+                if changed || r.deleted.value {
+                    r.deleted.set(false, s);
+                }
             }
         }
         Ok(())
@@ -521,6 +527,26 @@ mod tests {
         ba.merge(&a);
         assert_eq!(ab, ba);
         assert!(ab.live_events().is_empty());
+    }
+
+    #[test]
+    fn real_edit_after_unseen_delete_resurrects() {
+        let mut a = Household::default();
+        let mut ca = clock(1);
+        a.upsert_event(&mut ca, NOW, RecordId(1), ev("e")).unwrap();
+        let mut b = a.clone();
+        let mut cb = clock(2);
+        a.delete_event(&mut ca, NOW + 20, RecordId(1));
+        b.upsert_event(&mut cb, NOW + 30, RecordId(1), ev("B title"))
+            .unwrap();
+        let mut ab = a.clone();
+        ab.merge(&b);
+        let mut ba = b.clone();
+        ba.merge(&a);
+        assert_eq!(ab, ba);
+        let live = ab.live_events();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].1.title, "B title");
     }
 
     #[test]
