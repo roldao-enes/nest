@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+import { ErrorBanner, FieldLabel, PageTitle, SectionTitle, Theme } from "theme.slint";
 
 export component SettingsScreen inherits Rectangle {
     in-out property <bool> me-is-b: false;
@@ -11,18 +12,20 @@ export component SettingsScreen inherits Rectangle {
     in property <string> error-text: "";
     callback save-settings();
 
-    background: #fafafa;
+    background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: 16px;
-            spacing: 8px;
+            padding: Theme.space-lg;
+            spacing: Theme.space-md;
             alignment: start;
 
-            Text {
+            PageTitle {
                 text: "Settings";
-                font-size: 24px;
-                font-weight: 700;
+            }
+
+            SectionTitle {
+                text: "Household";
             }
 
             CheckBox {
@@ -31,62 +34,105 @@ export component SettingsScreen inherits Rectangle {
                 height: 48px;
             }
 
-            Text {
-                text: "Person A name";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.name-a;
-                placeholder-text: "Name";
-                height: 48px;
-            }
-
-            Text {
-                text: "Person B name";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.name-b;
-                placeholder-text: "Name";
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Person A name"; }
+                LineEdit {
+                    text <=> root.name-a;
+                    placeholder-text: "Name";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            Text {
-                text: "Sync hub address";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.hub-addr;
-                placeholder-text: "host:port";
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Person B name"; }
+                LineEdit {
+                    text <=> root.name-b;
+                    placeholder-text: "Name";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            Text {
-                text: "Pairing key (hex)";
-                font-size: 14px;
+            SectionTitle {
+                text: "Home hub";
             }
-            LineEdit {
-                text <=> root.key-hex;
-                placeholder-text: "64 hex characters";
-                height: 48px;
+
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Hub address"; }
+                Text {
+                    text: "Hostname or IP and port, e.g. 192.168.1.10:7777";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                    wrap: word-wrap;
+                }
+                LineEdit {
+                    text <=> root.hub-addr;
+                    placeholder-text: "host:port";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Pairing key"; }
+                Text {
+                    text: "64 hex characters";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                }
+                LineEdit {
+                    text <=> root.key-hex;
+                    placeholder-text: "64 hex characters";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            ErrorBanner {
+                text: root.error-text;
             }
 
             Button {
                 text: "Save";
                 primary: true;
                 height: 48px;
+                horizontal-stretch: 1;
                 clicked => { root.save-settings(); }
             }
 
-            Text {
-                text: root.last-sync-text;
-                font-size: 14px;
+            SectionTitle {
+                text: "Sync status";
             }
 
-            if root.error-text != "" : Text {
-                text: root.error-text;
-                color: #c62828;
-                wrap: word-wrap;
+            Rectangle {
+                accessible-role: text;
+                accessible-label: root.last-sync-text;
+                height: 64px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                Text {
+                    x: Theme.space-md;
+                    y: Theme.space-md;
+                    width: parent.width - 2 * Theme.space-md;
+                    height: parent.height - 2 * Theme.space-md;
+                    text: root.last-sync-text;
+                    font-size: 14px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
             }
         }
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Headless UI tests: run the real windows against Slint's testing backend (no display needed).
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
+use i_slint_backend_testing::ElementHandle;
 use nest_core::clock::{Clock, DeviceId, MAX_SKEW_MS};
 use nest_core::model::{EventDraft, Person, RecordId};
-use i_slint_backend_testing::ElementHandle;
 use nest_core::{Household, Settings, Store};
 use slint::{ComponentHandle, Model};
 use std::net::TcpListener;
@@ -23,7 +23,9 @@ fn ms(zone: &str, year: i16, month: i8, day: i8, hour: i8, minute: i8) -> i64 {
 }
 
 fn has_accessible_label(ui: &nest_ui::MainWindow, label: &str) -> bool {
-    ElementHandle::find_by_accessible_label(ui, label).next().is_some()
+    ElementHandle::find_by_accessible_label(ui, label)
+        .next()
+        .is_some()
 }
 
 fn day_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
@@ -46,7 +48,13 @@ fn main_window_exposes_accessible_shell_controls() {
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
 
-    for label in ["Refresh sync", "Calendar", "Tasks", "Settings", "Not synced"] {
+    for label in [
+        "Refresh sync",
+        "Calendar",
+        "Tasks",
+        "Settings",
+        "Not synced",
+    ] {
         assert!(
             has_accessible_label(&ui, label),
             "missing accessible label {label:?}"
@@ -59,8 +67,7 @@ fn calendar_controls_and_errors_are_accessible() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
-    ui.window()
-        .set_size(slint::LogicalSize::new(420.0, 900.0));
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
     ui.set_zone("UTC".into());
     ui.invoke_select_day("2027-05-10".into());
     assert_eq!(ui.get_view_month().as_str(), "2027-05");
@@ -105,6 +112,33 @@ fn tasks_screen_exposes_accessible_row_actions() {
     assert_eq!(ui.get_error_text().as_str(), "");
     assert!(has_accessible_label(&ui, "Edit Buy milk"));
     assert!(has_accessible_label(&ui, "Delete Buy milk"));
+}
+
+#[test]
+fn settings_screen_exposes_accessible_controls() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .next()
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+
+    for label in [
+        "Settings",
+        "I am person B",
+        "Save",
+        "Never synced",
+        "Hostname or IP and port, e.g. 192.168.1.10:7777",
+        "64 hex characters",
+    ] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
 }
 
 #[test]
