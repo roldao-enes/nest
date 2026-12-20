@@ -1,0 +1,15 @@
+[package]
+name = "nest-hub"
+version = "0.2.0"
+description = "The sync hub that runs on the Raspberry Pi"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nest-core = { path = "../nest-core" }
+nest-sync = { path = "../nest-sync" }
