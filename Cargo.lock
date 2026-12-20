@@ -3247,6 +3247,8 @@ dependencies = [
  "i-slint-backend-testing",
  "jiff",
  "nest-core",
+ "nest-hub",
+ "nest-sync",
  "slint",
  "slint-build",
  "tempfile",

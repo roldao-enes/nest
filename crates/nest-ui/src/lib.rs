@@ -13,10 +13,12 @@ use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 slint::include_modules!();
 
+pub mod sync_client;
 pub mod viewmodel;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +44,14 @@ struct AppState {
     clock: Clock,
 }
 
+/// The worker thread's hand-off to the UI thread: whether a sync is running and its finished
+/// result, waiting for the UI thread to pick it up.
+#[derive(Default)]
+struct SyncShared {
+    in_flight: bool,
+    pending: Option<Result<nest_core::Household, sync_client::SyncFailure>>,
+}
+
 /// Builds the window on any [`Store`]: the one place UI and logic are wired together.
 pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
     let household = store.load_household()?;
@@ -54,6 +64,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         settings,
         clock,
     }));
+    let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
 
     {
         let state = state.borrow();
@@ -437,7 +448,171 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         }
     });
 
+    ui.on_sync_now({
+        let weak = weak.clone();
+        let state = state.clone();
+        let shared = sync_shared.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                start_sync(&ui, &state, &shared);
+            }
+        }
+    });
+
+    ui.on_pump_sync({
+        let weak = weak.clone();
+        let state = state.clone();
+        let shared = sync_shared.clone();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let pending = {
+                let mut shared = lock_sync(&shared);
+                shared.pending.take()
+            };
+            if let Some(result) = pending {
+                apply_sync_result(&ui, &state, result);
+            }
+        }
+    });
+
+    let paired = {
+        let state = state.borrow();
+        !state.settings.hub_addr.trim().is_empty() && !state.settings.key_hex.trim().is_empty()
+    };
+    if paired {
+        start_sync(&ui, &state, &sync_shared);
+    }
+
     Ok(ui)
+}
+
+/// The status shown while the worker is talking to the hub.
+const SYNCING: &str = "Syncing…";
+
+/// Locks the cross-thread sync state without panicking if a previous holder panicked.
+fn lock_sync(shared: &Mutex<SyncShared>) -> MutexGuard<'_, SyncShared> {
+    shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Starts one background sync unless one is already running or the app is not paired.
+fn start_sync(ui: &MainWindow, state: &Rc<RefCell<AppState>>, shared: &Arc<Mutex<SyncShared>>) {
+    let (household, settings) = {
+        let state = state.borrow();
+        (state.household.clone(), state.settings.clone())
+    };
+
+    let paired = {
+        let mut shared = lock_sync(shared);
+        if shared.in_flight {
+            return;
+        }
+        let paired = !settings.hub_addr.trim().is_empty() && !settings.key_hex.trim().is_empty();
+        if paired {
+            shared.in_flight = true;
+        }
+        paired
+    };
+    if !paired {
+        ui.set_sync_status(sync_client::SyncFailure::NotPaired.to_string().into());
+        ui.set_sync_retry_pending(false);
+        return;
+    }
+
+    ui.set_sync_status(SYNCING.into());
+    ui.set_sync_retry_pending(false);
+
+    let ui_weak = ui.as_weak();
+    let shared = Arc::clone(shared);
+    std::thread::spawn(move || {
+        let now = now_ms();
+        let result = sync_client::fetch(&household, &settings, now, sync_client::SYNC_TIMEOUT);
+        {
+            let mut shared = lock_sync(&shared);
+            shared.pending = Some(result);
+            shared.in_flight = false;
+        }
+        // In headless tests there is no event loop provider; the result stays pending until
+        // the test pumps it explicitly.
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.invoke_pump_sync();
+            }
+        });
+    });
+}
+
+/// Applies one finished sync on the UI thread: merge and save on success, or show why not.
+fn apply_sync_result(
+    ui: &MainWindow,
+    state: &Rc<RefCell<AppState>>,
+    result: Result<nest_core::Household, sync_client::SyncFailure>,
+) {
+    let merged = match result {
+        Ok(merged) => merged,
+        Err(failure) => {
+            ui.set_sync_status(failure.to_string().into());
+            ui.set_sync_retry_pending(true);
+            return;
+        }
+    };
+
+    let now = now_ms();
+    let outcome = {
+        let mut state = state.borrow_mut();
+        let AppState {
+            store,
+            household,
+            settings,
+            clock,
+        } = &mut *state;
+        merge_and_save(store, household, settings, clock, &merged, now)
+    };
+
+    match outcome {
+        Ok(()) => {
+            refresh_calendar(ui, state);
+            refresh_tasks(ui, state);
+            ui.set_last_sync_text(last_sync_text(Some(now)).into());
+            ui.set_sync_status("Synced".into());
+            ui.set_sync_retry_pending(false);
+        }
+        Err(message) => {
+            ui.set_sync_status(message.into());
+            ui.set_sync_retry_pending(true);
+        }
+    }
+}
+
+/// Merges a hub reply into the local household and persists it. A clock problem is reported as
+/// [`sync_client::SyncFailure::ClockOff`] and leaves both the household and the store untouched.
+fn merge_and_save(
+    store: &Store,
+    household: &mut nest_core::Household,
+    settings: &mut nest_core::Settings,
+    clock: &mut Clock,
+    merged: &nest_core::Household,
+    now_ms: u64,
+) -> Result<(), String> {
+    merged
+        .check_skew(now_ms)
+        .map_err(|_| sync_client::SyncFailure::ClockOff.to_string())?;
+    if let Some(max) = merged.max_stamp() {
+        clock
+            .observe(max, now_ms)
+            .map_err(|_| sync_client::SyncFailure::ClockOff.to_string())?;
+    }
+    household.merge(merged);
+    store
+        .save_household(household)
+        .map_err(|error| error.to_string())?;
+    settings.last_sync_ms = Some(now_ms);
+    settings.last_stamp = household.max_stamp();
+    store
+        .save_settings(settings)
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 /// The current local date `(year, month, day)` in `zone`, falling back to UTC for an unknown

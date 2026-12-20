@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Headless UI tests: run the real windows against Slint's testing backend (no display needed).
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
-use nest_core::Store;
-use nest_core::model::Person;
+use nest_core::clock::{Clock, DeviceId, MAX_SKEW_MS};
+use nest_core::model::{EventDraft, Person, RecordId};
+use nest_core::{Household, Settings, Store};
 use slint::Model;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn ms(zone: &str, year: i16, month: i8, day: i8, hour: i8, minute: i8) -> i64 {
     jiff::civil::Date::new(year, month, day)
@@ -369,4 +375,282 @@ fn assignee_name_comes_from_the_household_names() {
     ui.invoke_edit_task(id);
     assert_eq!(ui.get_task_editor_assignee(), 2);
     assert_eq!(ui.get_task_editor_title().as_str(), "Take out bins");
+}
+
+const KEY: [u8; 32] = [0xaa; 32];
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn paired_settings(addr: &str) -> Settings {
+    Settings {
+        device: DeviceId(1),
+        me: Person::A,
+        hub_addr: addr.into(),
+        key_hex: "aa".repeat(32),
+        last_sync_ms: None,
+        last_stamp: None,
+    }
+}
+
+fn event(title: &str, start_ms: i64) -> EventDraft {
+    EventDraft {
+        title: title.into(),
+        start_ms,
+        end_ms: start_ms + 3_600_000,
+        all_day: false,
+        zone: "UTC".into(),
+        notes: String::new(),
+        location: String::new(),
+        recurrence: None,
+    }
+}
+
+fn seed_hub_household(dir: &Path, title: &str, start_ms: i64, stamp_ms: u64) {
+    let store = Store::open(dir).unwrap();
+    let mut clock = Clock::new(DeviceId(2), None);
+    let mut household = Household::default();
+    household
+        .upsert_event(&mut clock, stamp_ms, RecordId(10), event(title, start_ms))
+        .unwrap();
+    store.save_household(&household).unwrap();
+}
+
+fn seed_client_settings(dir: &Path, addr: &str) {
+    let store = Store::open(dir).unwrap();
+    store.save_settings(&paired_settings(addr)).unwrap();
+}
+
+fn serve_hub_once(
+    listener: TcpListener,
+    data_dir: PathBuf,
+    now: u64,
+) -> thread::JoinHandle<Result<(), nest_sync::SyncError>> {
+    thread::spawn(move || {
+        let store = Store::open(&data_dir).unwrap();
+        nest_hub::run_once(&listener, &KEY, &store, now, Duration::from_secs(5))
+    })
+}
+
+fn wait_for_sync_status(ui: &nest_ui::MainWindow, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        ui.invoke_pump_sync();
+        let status = ui.get_sync_status().to_string();
+        if status == expected {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for sync status {expected:?}; last was {status:?}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn sync_at_start_pulls_the_partners_events() {
+    i_slint_backend_testing::init_no_event_loop();
+    let client_dir = tempfile::tempdir().unwrap();
+    let hub_dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let start = ms("UTC", 2027, 5, 10, 9, 0);
+    seed_hub_household(hub_dir.path(), "Partner event", start, now_ms());
+    seed_client_settings(client_dir.path(), &addr);
+
+    let serve = serve_hub_once(listener, hub_dir.path().to_path_buf(), now_ms());
+    let ui = nest_ui::build_window(client_dir.path().into()).unwrap();
+    wait_for_sync_status(&ui, "Synced");
+
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(day_titles(&ui), vec!["Partner event".to_string()]);
+
+    let household = Store::open(client_dir.path())
+        .unwrap()
+        .load_household()
+        .unwrap();
+    assert!(
+        household
+            .live_events()
+            .iter()
+            .any(|(_, draft)| draft.title == "Partner event")
+    );
+    serve.join().unwrap().unwrap();
+}
+
+#[test]
+fn unreachable_hub_shows_error_and_keeps_local_data() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let store = Store::open(dir.path()).unwrap();
+    let mut clock = Clock::new(DeviceId(1), None);
+    let mut household = Household::default();
+    household
+        .upsert_event(
+            &mut clock,
+            now_ms(),
+            RecordId(1),
+            event("Local event", ms("UTC", 2027, 5, 11, 9, 0)),
+        )
+        .unwrap();
+    store.save_household(&household).unwrap();
+    store.save_settings(&paired_settings(&addr)).unwrap();
+    let before = std::fs::read(store.path()).unwrap();
+    drop(store);
+
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    wait_for_sync_status(&ui, "Cannot reach home hub");
+    assert!(ui.get_sync_retry_pending());
+    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+
+    let reopened = Store::open(dir.path()).unwrap();
+    let household = reopened.load_household().unwrap();
+    assert!(
+        household
+            .live_events()
+            .iter()
+            .any(|(_, draft)| draft.title == "Local event")
+    );
+    assert_eq!(reopened.load_settings().unwrap().last_sync_ms, None);
+    assert_eq!(std::fs::read(reopened.path()).unwrap(), before);
+}
+
+#[test]
+fn edit_made_during_sync_survives() {
+    i_slint_backend_testing::init_no_event_loop();
+    let client_dir = tempfile::tempdir().unwrap();
+    let hub_dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    seed_hub_household(
+        hub_dir.path(),
+        "Partner event",
+        ms("UTC", 2027, 5, 10, 9, 0),
+        now_ms(),
+    );
+    seed_client_settings(client_dir.path(), &addr);
+
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let hub_path = hub_dir.path().to_path_buf();
+    let serve = thread::spawn(move || {
+        let store = Store::open(&hub_path).unwrap();
+        let mut handle = |theirs: Household| -> Result<Household, String> {
+            let mut household = store.load_household().unwrap();
+            household.merge(&theirs);
+            store.save_household(&household).unwrap();
+            seen_tx.send(()).unwrap();
+            thread::sleep(Duration::from_millis(300));
+            Ok(household)
+        };
+        nest_sync::serve_one(&listener, &KEY, Duration::from_secs(5), &mut handle)
+    });
+
+    let ui = nest_ui::build_window(client_dir.path().into()).unwrap();
+    seen_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the sync must reach the hub handler");
+
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-11".into());
+    ui.invoke_new_event();
+    ui.set_editor_title("Local edit".into());
+    ui.set_editor_start("2027-05-11 09:00".into());
+    ui.set_editor_end("2027-05-11 10:00".into());
+    ui.invoke_save_event();
+    assert_eq!(ui.get_error_text().as_str(), "");
+
+    wait_for_sync_status(&ui, "Synced");
+    let household = Store::open(client_dir.path())
+        .unwrap()
+        .load_household()
+        .unwrap();
+    let titles: Vec<String> = household
+        .live_events()
+        .into_iter()
+        .map(|(_, draft)| draft.title)
+        .collect();
+    assert!(
+        titles.contains(&"Partner event".to_string()),
+        "partner event missing: {titles:?}"
+    );
+    assert!(
+        titles.contains(&"Local edit".to_string()),
+        "local edit lost during sync: {titles:?}"
+    );
+    serve.join().unwrap().unwrap();
+}
+
+#[test]
+fn skewed_hub_reply_is_rejected_and_nothing_is_merged() {
+    i_slint_backend_testing::init_no_event_loop();
+    let client_dir = tempfile::tempdir().unwrap();
+    let hub_dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    seed_hub_household(
+        hub_dir.path(),
+        "Future event",
+        ms("UTC", 2027, 5, 10, 9, 0),
+        now_ms() + 2 * MAX_SKEW_MS,
+    );
+    seed_client_settings(client_dir.path(), &addr);
+
+    let serve = serve_hub_once(listener, hub_dir.path().to_path_buf(), now_ms());
+    let ui = nest_ui::build_window(client_dir.path().into()).unwrap();
+    wait_for_sync_status(&ui, "Clock is far off");
+    assert!(ui.get_sync_retry_pending());
+    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+
+    let store = Store::open(client_dir.path()).unwrap();
+    assert!(store.load_household().unwrap().live_events().is_empty());
+    assert_eq!(store.load_settings().unwrap().last_sync_ms, None);
+    serve.join().unwrap().unwrap();
+}
+
+#[test]
+fn last_synced_time_updates_only_on_success() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let reserved = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = reserved.local_addr().unwrap().to_string();
+    drop(reserved);
+    seed_client_settings(dir.path(), &addr);
+
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    wait_for_sync_status(&ui, "Cannot reach home hub");
+    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+    assert_eq!(
+        Store::open(dir.path())
+            .unwrap()
+            .load_settings()
+            .unwrap()
+            .last_sync_ms,
+        None
+    );
+
+    let listener = TcpListener::bind(addr.as_str()).unwrap();
+    let hub_dir = tempfile::tempdir().unwrap();
+    let serve = serve_hub_once(listener, hub_dir.path().to_path_buf(), now_ms());
+    ui.invoke_sync_now();
+    wait_for_sync_status(&ui, "Synced");
+    assert!(ui.get_last_sync_text().starts_with("Last synced: "));
+    assert!(
+        Store::open(dir.path())
+            .unwrap()
+            .load_settings()
+            .unwrap()
+            .last_sync_ms
+            .is_some()
+    );
+    serve.join().unwrap().unwrap();
 }

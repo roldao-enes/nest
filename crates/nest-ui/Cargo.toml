@@ -26,6 +26,7 @@ unsafe_code = "deny"
 [dependencies]
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 nest-core = { path = "../nest-core" }
+nest-sync = { path = "../nest-sync" }
 slint.workspace = true
 thiserror = "2"
 
@@ -45,4 +46,5 @@ slint-build.workspace = true
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "=1.19.0", features = ["renderer-software"] }
+nest-hub = { path = "../nest-hub" }
 tempfile = "3"
