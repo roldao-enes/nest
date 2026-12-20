@@ -31,6 +31,7 @@ pub struct Clock {
 }
 
 impl Clock {
+    /// Creates a clock for `device`; a persisted `last` stamp is kept but its device is replaced by `device`.
     pub fn new(device: DeviceId, last: Option<Stamp>) -> Self {
         let last = match last {
             Some(s) => Stamp { device, ..s },
@@ -43,17 +44,22 @@ impl Clock {
         Self { last }
     }
 
+    /// Issues the next stamp, strictly greater than every stamp issued or observed so far.
     pub fn tick(&mut self, now_ms: u64) -> Stamp {
+        let device = self.last.device;
         let wall_ms = now_ms.max(self.last.wall_ms);
-        let counter = if wall_ms == self.last.wall_ms {
-            self.last.counter.saturating_add(1)
+        let (wall_ms, counter) = if wall_ms != self.last.wall_ms {
+            (wall_ms, 0)
+        } else if let Some(c) = self.last.counter.checked_add(1) {
+            (wall_ms, c)
         } else {
-            0
+            // Counter exhausted: move to the next millisecond instead of repeating a stamp.
+            (wall_ms.saturating_add(1), 0)
         };
         self.last = Stamp {
             wall_ms,
             counter,
-            device: self.last.device,
+            device,
         };
         self.last
     }
@@ -130,5 +136,60 @@ mod tests {
         );
         let after = c.tick(1000);
         assert_eq!((after.wall_ms, after.counter), (1000, before.counter + 1));
+    }
+
+    #[test]
+    fn tick_after_counter_overflow_is_still_strictly_increasing() {
+        let mut c = Clock::new(
+            D,
+            Some(Stamp {
+                wall_ms: 1000,
+                counter: u32::MAX,
+                device: D,
+            }),
+        );
+        let a = c.tick(1000);
+        assert!(
+            a > Stamp {
+                wall_ms: 1000,
+                counter: u32::MAX,
+                device: D
+            }
+        );
+        assert_eq!((a.wall_ms, a.counter), (1001, 0));
+        let mut c = Clock::new(D, None);
+        let remote = Stamp {
+            wall_ms: 2000,
+            counter: u32::MAX,
+            device: DeviceId(2),
+        };
+        c.observe(remote, 1000).unwrap();
+        let b = c.tick(1000);
+        assert!(b > remote);
+        assert!(c.tick(1000) > b);
+    }
+
+    #[test]
+    fn observe_accepts_remote_exactly_at_the_skew_limit() {
+        let mut c = Clock::new(D, None);
+        let remote = Stamp {
+            wall_ms: 1000 + MAX_SKEW_MS,
+            counter: 0,
+            device: DeviceId(2),
+        };
+        assert!(c.observe(remote, 1000).is_ok());
+    }
+
+    #[test]
+    fn new_with_persisted_last_continues_past_it() {
+        let last = Stamp {
+            wall_ms: 5000,
+            counter: 2,
+            device: DeviceId(9),
+        };
+        let mut c = Clock::new(D, Some(last));
+        let s = c.tick(1000);
+        assert!(s > last);
+        assert_eq!(s.device, D);
     }
 }
