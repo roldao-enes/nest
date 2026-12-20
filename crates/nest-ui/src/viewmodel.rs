@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure presentation logic that turns core domain types into rows for the Slint UI.
 
-use crate::{EventRow, TaskRow};
-use jiff::Timestamp;
+use crate::{DayCell, EventRow, TaskRow};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp};
 use nest_core::Household;
 use nest_core::model::{Person, RecordId};
 use nest_core::recurrence::occurrences_between;
@@ -13,12 +13,25 @@ fn saturating_i32(id: u64) -> i32 {
     i32::try_from(id).unwrap_or(i32::MAX)
 }
 
-/// Local `[start, end)` day boundaries in epoch milliseconds, or `None` for an invalid date.
-fn day_bounds(day: (i32, u8, u8), tz: &TimeZone) -> Option<(i64, i64)> {
+/// Resolves `zone` to a time zone, falling back to UTC for an unknown name.
+fn resolve_zone(zone: &str) -> (TimeZone, &str) {
+    match TimeZone::get(zone) {
+        Ok(tz) => (tz, zone),
+        Err(_) => (TimeZone::UTC, "UTC"),
+    }
+}
+
+/// The local calendar date `(year, month, day)`, or `None` when it does not exist.
+fn date_from_tuple(day: (i32, u8, u8)) -> Option<Date> {
     let year = i16::try_from(day.0).ok()?;
     let month = i8::try_from(day.1).ok()?;
     let day_of_month = i8::try_from(day.2).ok()?;
-    let date = Date::new(year, month, day_of_month).ok()?;
+    Date::new(year, month, day_of_month).ok()
+}
+
+/// Local `[start, end)` day boundaries in epoch milliseconds, or `None` for an invalid date.
+fn day_bounds(day: (i32, u8, u8), tz: &TimeZone) -> Option<(i64, i64)> {
+    let date = date_from_tuple(day)?;
     let start = date
         .at(12, 0, 0, 0)
         .to_zoned(tz.clone())
@@ -53,11 +66,17 @@ fn hhmm(ms: i64, tz: &TimeZone) -> String {
 /// `day` is a local date `(year, month, day)` in `zone`; an unknown zone falls back to UTC and
 /// an invalid date yields no rows. Rows are sorted by occurrence start, then record id.
 pub fn events_for_day(household: &Household, day: (i32, u8, u8), zone: &str) -> Vec<EventRow> {
-    let (tz, zone_name) = match TimeZone::get(zone) {
-        Ok(tz) => (tz, zone),
-        Err(_) => (TimeZone::UTC, "UTC"),
-    };
-    let Some((day_start, day_end)) = day_bounds(day, &tz) else {
+    let (tz, zone_name) = resolve_zone(zone);
+    events_for_day_in(household, day, &tz, zone_name)
+}
+
+fn events_for_day_in(
+    household: &Household,
+    day: (i32, u8, u8),
+    tz: &TimeZone,
+    zone_name: &str,
+) -> Vec<EventRow> {
+    let Some((day_start, day_end)) = day_bounds(day, tz) else {
         return Vec::new();
     };
     let last_ms = day_end.saturating_sub(1);
@@ -86,7 +105,7 @@ pub fn events_for_day(household: &Household, day: (i32, u8, u8), zone: &str) -> 
         } else {
             let duration = draft.end_ms.saturating_sub(draft.start_ms);
             let end_ms = start_ms.saturating_add(duration);
-            format!("{}–{}", hhmm(start_ms, &tz), hhmm(end_ms, &tz))
+            format!("{}–{}", hhmm(start_ms, tz), hhmm(end_ms, tz))
         };
         rows.push((
             start_ms,
@@ -102,6 +121,79 @@ pub fn events_for_day(household: &Household, day: (i32, u8, u8), zone: &str) -> 
     }
     rows.sort_by_key(|(start, id, _)| (*start, *id));
     rows.into_iter().map(|(_, _, row)| row).collect()
+}
+
+/// "YYYY-MM-DD" for a local calendar date.
+fn iso_date(date: Date) -> String {
+    format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
+}
+
+fn day_cell(household: &Household, date: Date, tz: &TimeZone, zone_name: &str) -> DayCell {
+    let year = i32::from(date.year());
+    let month = u8::try_from(date.month()).unwrap_or(1);
+    let day_of_month = u8::try_from(date.day()).unwrap_or(1);
+    DayCell {
+        date: iso_date(date).into(),
+        day: i32::from(date.day()),
+        has_events: !events_for_day_in(household, (year, month, day_of_month), tz, zone_name)
+            .is_empty(),
+    }
+}
+
+/// One cell per day of `year`-`month` in ascending order, flagging days that have events
+/// (including recurring occurrences). An invalid year or month yields no cells; an unknown zone
+/// falls back to UTC.
+pub fn month_cells(household: &Household, year: i32, month: u8, zone: &str) -> Vec<DayCell> {
+    let (tz, zone_name) = resolve_zone(zone);
+    let Ok(year) = i16::try_from(year) else {
+        return Vec::new();
+    };
+    let Ok(month) = i8::try_from(month) else {
+        return Vec::new();
+    };
+    let Ok(first) = Date::new(year, month, 1) else {
+        return Vec::new();
+    };
+    let last = first.last_of_month();
+    let mut cells = Vec::new();
+    let mut date = first;
+    loop {
+        cells.push(day_cell(household, date, &tz, zone_name));
+        if date == last {
+            break;
+        }
+        let Ok(next) = date.tomorrow() else {
+            break;
+        };
+        date = next;
+    }
+    cells
+}
+
+/// The seven days Monday to Sunday of the week containing `selected_day`, flagging days that
+/// have events. An invalid date yields no cells; an unknown zone falls back to UTC.
+pub fn week_days(household: &Household, selected_day: (i32, u8, u8), zone: &str) -> Vec<DayCell> {
+    let (tz, zone_name) = resolve_zone(zone);
+    let Some(date) = date_from_tuple(selected_day) else {
+        return Vec::new();
+    };
+    // jiff numbers weekdays Monday = 1 through Sunday = 7.
+    let offset = i64::from(date.weekday() as i8) - 1;
+    let Ok(monday) = date.checked_add(Span::new().days(-offset)) else {
+        return Vec::new();
+    };
+    let mut cells = Vec::with_capacity(7);
+    let mut date = monday;
+    for index in 0..7 {
+        cells.push(day_cell(household, date, &tz, zone_name));
+        if index < 6 {
+            let Ok(next) = date.tomorrow() else {
+                return Vec::new();
+            };
+            date = next;
+        }
+    }
+    cells
 }
 
 /// The live tasks, undone ones first, for the tasks screen.
@@ -262,6 +354,129 @@ mod tests {
         let rows = events_for_day(&household, (2027, 5, 10), "Mars/Olympus");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].time.as_str(), "09:00–09:00");
+    }
+
+    #[test]
+    fn month_cells_lists_every_day_with_event_flags() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let start = ms(LISBON, 2027, 5, 10, 9, 0);
+        household
+            .upsert_event(
+                &mut clock,
+                NOW,
+                RecordId(1),
+                event("Dentist", start, start + 60 * 60 * 1000, LISBON),
+            )
+            .unwrap();
+
+        let cells = month_cells(&household, 2027, 5, LISBON);
+        assert_eq!(cells.len(), 31);
+        assert_eq!(cells[0].date.as_str(), "2027-05-01");
+        assert_eq!(cells[0].day, 1);
+        assert_eq!(cells[30].date.as_str(), "2027-05-31");
+        assert_eq!(cells[30].day, 31);
+        let flagged: Vec<_> = cells
+            .iter()
+            .filter(|c| c.has_events)
+            .map(|c| c.date.to_string())
+            .collect();
+        assert_eq!(flagged, vec!["2027-05-10"]);
+    }
+
+    #[test]
+    fn month_cells_flags_recurring_occurrences() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let start = ms(LISBON, 2027, 5, 3, 9, 0);
+        let mut weekly = event("Standup", start, start + 30 * 60 * 1000, LISBON);
+        weekly.recurrence = Some(Recurrence {
+            freq: Frequency::Weekly,
+            until_ms: None,
+        });
+        household
+            .upsert_event(&mut clock, NOW, RecordId(1), weekly)
+            .unwrap();
+
+        let cells = month_cells(&household, 2027, 5, LISBON);
+        let flagged: Vec<_> = cells
+            .iter()
+            .filter(|c| c.has_events)
+            .map(|c| c.date.to_string())
+            .collect();
+        assert_eq!(
+            flagged,
+            vec![
+                "2027-05-03",
+                "2027-05-10",
+                "2027-05-17",
+                "2027-05-24",
+                "2027-05-31"
+            ]
+        );
+    }
+
+    #[test]
+    fn month_cells_handles_month_lengths_and_invalid_months() {
+        let household = Household::default();
+        assert_eq!(month_cells(&household, 2028, 2, "UTC").len(), 29);
+        assert_eq!(month_cells(&household, 2027, 2, "UTC").len(), 28);
+        assert_eq!(month_cells(&household, 2027, 4, "UTC").len(), 30);
+        assert!(month_cells(&household, 2027, 0, "UTC").is_empty());
+        assert!(month_cells(&household, 2027, 13, "UTC").is_empty());
+    }
+
+    #[test]
+    fn week_days_is_monday_to_sunday_around_the_selected_day() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let start = ms(LISBON, 2027, 5, 12, 9, 0);
+        household
+            .upsert_event(
+                &mut clock,
+                NOW,
+                RecordId(1),
+                event("Dentist", start, start + 60 * 60 * 1000, LISBON),
+            )
+            .unwrap();
+
+        let cells = week_days(&household, (2027, 5, 13), LISBON);
+        let dates: Vec<_> = cells.iter().map(|c| c.date.to_string()).collect();
+        assert_eq!(
+            dates,
+            vec![
+                "2027-05-10",
+                "2027-05-11",
+                "2027-05-12",
+                "2027-05-13",
+                "2027-05-14",
+                "2027-05-15",
+                "2027-05-16"
+            ]
+        );
+        assert_eq!(cells[0].day, 10);
+        let flagged: Vec<_> = cells
+            .iter()
+            .filter(|c| c.has_events)
+            .map(|c| c.date.to_string())
+            .collect();
+        assert_eq!(flagged, vec!["2027-05-12"]);
+
+        let crossing = week_days(&household, (2027, 5, 1), LISBON);
+        let dates: Vec<_> = crossing.iter().map(|c| c.date.to_string()).collect();
+        assert_eq!(
+            dates,
+            vec![
+                "2027-04-26",
+                "2027-04-27",
+                "2027-04-28",
+                "2027-04-29",
+                "2027-04-30",
+                "2027-05-01",
+                "2027-05-02"
+            ]
+        );
+        assert!(week_days(&household, (2027, 2, 30), LISBON).is_empty());
     }
 
     #[test]

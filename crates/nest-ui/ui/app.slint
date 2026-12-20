@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
+import { CalendarScreen, DayCell, EventRow } from "calendar.slint";
+import { EventEditor } from "event_editor.slint";
 import { SettingsScreen } from "settings.slint";
-
-export struct EventRow {
-    id: int,
-    title: string,
-    time: string,
-    all-day: bool,
-    location: string,
-}
 
 export struct TaskRow {
     id: int,
@@ -45,7 +39,7 @@ export component MainWindow inherits Window {
     title: "Nest";
     preferred-width: 420px;
     preferred-height: 640px;
-    min-width: 320px;
+    min-width: 360px;
     min-height: 480px;
 
     in-out property <bool> me-is-b: false;
@@ -55,9 +49,33 @@ export component MainWindow inherits Window {
     in-out property <string> key-hex: "";
     in-out property <string> last-sync-text: "";
     in-out property <string> error-text: "";
+    in-out property <string> zone: "UTC";
+    in-out property <string> view-month: "";
+    in-out property <string> month-title: "";
+    in-out property <string> selected-day: "";
+    in-out property <[DayCell]> month-days;
+    in-out property <[DayCell]> week-days;
+    in-out property <[EventRow]> day-events;
+    in-out property <bool> editor-open: false;
+    in-out property <int> editor-id: 0;
+    in-out property <string> editor-title: "";
+    in-out property <string> editor-start: "";
+    in-out property <string> editor-end: "";
+    in-out property <bool> editor-all-day: false;
+    in-out property <string> editor-notes: "";
+    in-out property <string> editor-location: "";
+    in-out property <int> editor-recurrence: 0;
+    in-out property <string> editor-recurrence-until: "";
     property <int> current-tab: 0;
 
     callback save-settings();
+    callback select-day(string);
+    callback shift-month(int);
+    callback new-event();
+    callback edit-event(int);
+    callback save-event();
+    callback delete-event(int);
+    callback cancel-edit();
 
     VerticalBox {
         spacing: 0px;
@@ -67,13 +85,20 @@ export component MainWindow inherits Window {
             horizontal-stretch: 1;
             background: #fafafa;
 
-            if root.current-tab == 0 : PlaceholderTab {
+            if root.current-tab == 0 : CalendarScreen {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height;
-                heading: "Calendar";
-                hint: "Events for the selected day will appear here.";
+                month-title: root.month-title;
+                selected-day: root.selected-day;
+                month-days: root.month-days;
+                week-days: root.week-days;
+                day-events: root.day-events;
+                select-day(date) => { root.select-day(date); }
+                shift-month(delta) => { root.shift-month(delta); }
+                edit-event(id) => { root.edit-event(id); }
+                new-event => { root.new-event(); }
             }
             if root.current-tab == 1 : PlaceholderTab {
                 x: 0;
@@ -130,5 +155,25 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.editor-open : EventEditor {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        editor-id <=> root.editor-id;
+        editor-title <=> root.editor-title;
+        editor-start <=> root.editor-start;
+        editor-end <=> root.editor-end;
+        editor-all-day <=> root.editor-all-day;
+        editor-notes <=> root.editor-notes;
+        editor-location <=> root.editor-location;
+        editor-recurrence <=> root.editor-recurrence;
+        editor-recurrence-until <=> root.editor-recurrence-until;
+        error-text: root.error-text;
+        save-event => { root.save-event(); }
+        delete-event(id) => { root.delete-event(id); }
+        cancel-edit => { root.cancel-edit(); }
     }
 }

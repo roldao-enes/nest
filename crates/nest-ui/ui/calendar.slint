@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Button, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+
+export struct EventRow {
+    id: int,
+    title: string,
+    time: string,
+    all-day: bool,
+    location: string,
+}
+
+export struct DayCell {
+    date: string,
+    day: int,
+    has-events: bool,
+}
+
+// Month grid with event dots, week strip, day list and an add button.
+export component CalendarScreen inherits Rectangle {
+    in property <string> month-title: "";
+    in property <string> selected-day: "";
+    in property <[DayCell]> month-days;
+    in property <[DayCell]> week-days;
+    in property <[EventRow]> day-events;
+
+    callback select-day(string);
+    callback shift-month(int);
+    callback edit-event(int);
+    callback new-event();
+
+    background: #fafafa;
+
+    ScrollView {
+        VerticalBox {
+            padding: 12px;
+            spacing: 8px;
+            alignment: start;
+
+            HorizontalBox {
+                height: 48px;
+                spacing: 8px;
+
+                Button {
+                    text: "‹";
+                    width: 56px;
+                    height: 48px;
+                    clicked => { root.shift-month(-1); }
+                }
+                Text {
+                    text: root.month-title;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "›";
+                    width: 56px;
+                    height: 48px;
+                    clicked => { root.shift-month(1); }
+                }
+            }
+
+            HorizontalBox {
+                height: 20px;
+                Text {
+                    text: "Mon";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Tue";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Wed";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Thu";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Fri";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Sat";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Sun";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            VerticalBox {
+                spacing: 0px;
+
+                for row in 6 : HorizontalBox {
+                    height: 48px;
+                    spacing: 0px;
+
+                    for col in 7 : Rectangle {
+                        property <int> cell-index: row * 7 + col;
+                        property <bool> cell-valid: cell-index < root.month-days.length;
+                        property <DayCell> cell-data: root.month-days[cell-index];
+
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        background: cell-valid && cell-data.date == root.selected-day ? #bbdefb : transparent;
+                        border-radius: 6px;
+
+                        VerticalBox {
+                            visible: cell-valid;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: cell-data.day;
+                                font-size: 16px;
+                                horizontal-alignment: center;
+                            }
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: cell-data.has-events ? #1976d2 : transparent;
+                            }
+                        }
+
+                        if cell-valid : TouchArea {
+                            clicked => { root.select-day(cell-data.date); }
+                        }
+                    }
+                }
+            }
+
+            HorizontalBox {
+                height: 56px;
+                spacing: 2px;
+
+                for cell in root.week-days : Rectangle {
+                    height: 56px;
+                    horizontal-stretch: 1;
+                    background: cell.date == root.selected-day ? #1976d2 : #e8e8e8;
+                    border-radius: 6px;
+
+                    VerticalBox {
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: cell.day;
+                            font-size: 15px;
+                            horizontal-alignment: center;
+                            color: cell.date == root.selected-day ? #ffffff : #1a1a1a;
+                        }
+                        Rectangle {
+                            width: 5px;
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: cell.has-events
+                                ? (cell.date == root.selected-day ? #ffffff : #1976d2)
+                                : transparent;
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { root.select-day(cell.date); }
+                    }
+                }
+            }
+
+            Button {
+                text: "Add event";
+                primary: true;
+                height: 48px;
+                clicked => { root.new-event(); }
+            }
+
+            Text {
+                text: "Events";
+                font-size: 16px;
+                font-weight: 600;
+            }
+
+            if root.day-events.length == 0 : Text {
+                text: "No events on this day.";
+                font-size: 14px;
+                color: #666666;
+            }
+
+            for row in root.day-events : Rectangle {
+                height: 56px;
+                background: #ffffff;
+                border-radius: 6px;
+
+                VerticalBox {
+                    padding: 6px;
+                    spacing: 2px;
+                    alignment: center;
+
+                    Text {
+                        text: row.title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: row.location != "" ? row.time + " · " + row.location : row.time;
+                        font-size: 13px;
+                        color: #555555;
+                        overflow: elide;
+                    }
+                }
+
+                TouchArea {
+                    clicked => { root.edit-event(row.id); }
+                }
+            }
+        }
+    }
+}

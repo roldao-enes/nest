@@ -301,6 +301,21 @@ impl Household {
         }
     }
 
+    /// The next unused record id: one past the largest id ever used by an event or task,
+    /// tombstones included, or `RecordId(1)` when the household has none.
+    pub fn next_record_id(&self) -> RecordId {
+        let max = self
+            .events
+            .keys()
+            .chain(self.tasks.keys())
+            .max()
+            .map(|id| id.0);
+        match max {
+            Some(id) => RecordId(id.saturating_add(1)),
+            None => RecordId(1),
+        }
+    }
+
     /// Live events, sorted by start time then id.
     pub fn live_events(&self) -> Vec<(RecordId, EventDraft)> {
         let mut v: Vec<_> = self
@@ -595,6 +610,26 @@ mod tests {
         ba.merge(&a);
         assert_eq!(ab, ba);
         assert_eq!(ab.live_tasks().len(), 1);
+    }
+
+    #[test]
+    fn next_record_id_starts_at_one_and_skips_used_and_deleted_ids() {
+        let mut h = Household::default();
+        let mut c = clock(1);
+        assert_eq!(h.next_record_id(), RecordId(1));
+
+        h.upsert_event(&mut c, NOW, RecordId(4), ev("e")).unwrap();
+        h.upsert_task(&mut c, NOW, RecordId(9), task("t")).unwrap();
+        assert_eq!(h.next_record_id(), RecordId(10));
+
+        h.delete_event(&mut c, NOW + 1, RecordId(4));
+        assert_eq!(h.next_record_id(), RecordId(10));
+        h.delete_task(&mut c, NOW + 2, RecordId(9));
+        assert_eq!(
+            h.next_record_id(),
+            RecordId(10),
+            "tombstoned ids are never reused"
+        );
     }
 
     #[test]

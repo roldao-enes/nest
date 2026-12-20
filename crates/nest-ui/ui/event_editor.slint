@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+
+// Full-screen form for creating and editing one event.
+export component EventEditor inherits Rectangle {
+    in-out property <int> editor-id: 0;
+    in-out property <string> editor-title: "";
+    in-out property <string> editor-start: "";
+    in-out property <string> editor-end: "";
+    in-out property <bool> editor-all-day: false;
+    in-out property <string> editor-notes: "";
+    in-out property <string> editor-location: "";
+    in-out property <int> editor-recurrence: 0;
+    in-out property <string> editor-recurrence-until: "";
+    in property <string> error-text: "";
+
+    callback save-event();
+    callback delete-event(int);
+    callback cancel-edit();
+
+    background: #fafafa;
+
+    ScrollView {
+        VerticalBox {
+            padding: 16px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                text: root.editor-id > 0 ? "Edit event" : "New event";
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "Title";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.editor-title;
+                placeholder-text: "Title";
+                height: 48px;
+            }
+
+            Text {
+                text: "Start (YYYY-MM-DD HH:MM)";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.editor-start;
+                placeholder-text: "2027-05-10 09:00";
+                height: 48px;
+            }
+
+            Text {
+                text: "End (YYYY-MM-DD HH:MM)";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.editor-end;
+                placeholder-text: "2027-05-10 10:00";
+                height: 48px;
+            }
+
+            CheckBox {
+                text: "All day";
+                checked <=> root.editor-all-day;
+                height: 48px;
+            }
+
+            Text {
+                text: "Location";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.editor-location;
+                placeholder-text: "Location";
+                height: 48px;
+            }
+
+            Text {
+                text: "Notes";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.editor-notes;
+                placeholder-text: "Notes";
+                height: 48px;
+            }
+
+            Text {
+                text: "Repeats";
+                font-size: 14px;
+            }
+            ComboBox {
+                model: ["None", "Daily", "Weekly", "Monthly", "Yearly"];
+                current-index <=> root.editor-recurrence;
+                height: 48px;
+            }
+
+            if root.editor-recurrence > 0 : VerticalBox {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "Repeat until (YYYY-MM-DD, optional)";
+                    font-size: 14px;
+                }
+                LineEdit {
+                    text <=> root.editor-recurrence-until;
+                    placeholder-text: "YYYY-MM-DD";
+                    height: 48px;
+                }
+            }
+
+            if root.error-text != "" : Text {
+                text: root.error-text;
+                color: #c62828;
+                wrap: word-wrap;
+            }
+
+            HorizontalBox {
+                height: 48px;
+                spacing: 8px;
+
+                Button {
+                    text: "Cancel";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.cancel-edit(); }
+                }
+                if root.editor-id > 0 : Button {
+                    text: "Delete";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.delete-event(root.editor-id); }
+                }
+                Button {
+                    text: "Save";
+                    primary: true;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.save-event(); }
+                }
+            }
+        }
+    }
+}

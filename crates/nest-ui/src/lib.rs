@@ -2,11 +2,13 @@
 //! The Slint UI and the entry points for each platform. Logic belongs in `nest-core`;
 //! this crate only wires it to widgets.
 
-use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp};
 use nest_core::Store;
 use nest_core::clock::Clock;
-use nest_core::model::Person;
+use nest_core::model::{EventDraft, Person, RecordId};
+use nest_core::recurrence::{Frequency, Recurrence};
 use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -64,16 +66,515 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         ui.set_error_text("".into());
     }
 
+    let zone = TimeZone::system().iana_name().unwrap_or("UTC").to_string();
+    let (year, month, day) = today_in(&zone);
+    ui.set_zone(zone.into());
+    ui.set_selected_day(format!("{year:04}-{month:02}-{day:02}").into());
+    ui.set_view_month(format!("{year:04}-{month:02}").into());
+    refresh_calendar(&ui, &state);
+
     let weak = ui.as_weak();
-    ui.on_save_settings(move || {
-        if let Some(ui) = weak.upgrade() {
-            match save_settings_from_ui(&ui, &state) {
-                Ok(()) => ui.set_error_text("".into()),
-                Err(error) => ui.set_error_text(error.to_string().into()),
+    ui.on_save_settings({
+        let weak = weak.clone();
+        let state = state.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                match save_settings_from_ui(&ui, &state) {
+                    Ok(()) => ui.set_error_text("".into()),
+                    Err(error) => ui.set_error_text(error.to_string().into()),
+                }
             }
         }
     });
+
+    ui.on_select_day({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |date| {
+            let Some(ui) = weak.upgrade() else { return };
+            match parse_iso_date(&date) {
+                Some((year, month, day)) => {
+                    ui.set_selected_day(format!("{year:04}-{month:02}-{day:02}").into());
+                    ui.set_view_month(format!("{year:04}-{month:02}").into());
+                    ui.set_error_text("".into());
+                    refresh_calendar(&ui, &state);
+                }
+                None => ui.set_error_text("Invalid date; use YYYY-MM-DD".into()),
+            }
+        }
+    });
+
+    ui.on_shift_month({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |delta| {
+            let Some(ui) = weak.upgrade() else { return };
+            let view_month = ui.get_view_month().to_string();
+            let Some((year, month)) = parse_view_month(&view_month) else {
+                ui.set_error_text("Invalid month".into());
+                return;
+            };
+            let (Ok(year), Ok(month)) = (i16::try_from(year), i8::try_from(month)) else {
+                ui.set_error_text("Invalid month".into());
+                return;
+            };
+            let Ok(first) = Date::new(year, month, 1) else {
+                ui.set_error_text("Invalid month".into());
+                return;
+            };
+            let Ok(span) = Span::new().try_months(i64::from(delta)) else {
+                return;
+            };
+            let Ok(shifted) = first.checked_add(span) else {
+                return;
+            };
+            ui.set_view_month(format!("{:04}-{:02}", shifted.year(), shifted.month()).into());
+            ui.set_error_text("".into());
+            refresh_calendar(&ui, &state);
+        }
+    });
+
+    ui.on_new_event({
+        let weak = weak.clone();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let zone = ui.get_zone().to_string();
+            let selected_day = ui.get_selected_day().to_string();
+            let date = match parse_iso_date(&selected_day) {
+                Some((year, month, day)) => format!("{year:04}-{month:02}-{day:02}"),
+                None => {
+                    let (year, month, day) = today_in(&zone);
+                    format!("{year:04}-{month:02}-{day:02}")
+                }
+            };
+            ui.set_editor_id(0);
+            ui.set_editor_title("".into());
+            ui.set_editor_start(format!("{date} 09:00").into());
+            ui.set_editor_end(format!("{date} 10:00").into());
+            ui.set_editor_all_day(false);
+            ui.set_editor_notes("".into());
+            ui.set_editor_location("".into());
+            ui.set_editor_recurrence(0);
+            ui.set_editor_recurrence_until("".into());
+            ui.set_editor_open(true);
+            ui.set_error_text("".into());
+        }
+    });
+
+    ui.on_edit_event({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let zone_name = ui.get_zone().to_string();
+            let Ok(tz) = TimeZone::get(&zone_name) else {
+                ui.set_error_text(format!("Unknown time zone: {zone_name}").into());
+                return;
+            };
+            let Ok(record_id) = u64::try_from(id) else {
+                ui.set_error_text("Event not found".into());
+                return;
+            };
+            let found = {
+                let state = state.borrow();
+                state
+                    .household
+                    .live_events()
+                    .into_iter()
+                    .find(|(rid, _)| rid.0 == record_id)
+            };
+            let Some((_, draft)) = found else {
+                ui.set_error_text("Event not found".into());
+                return;
+            };
+            let (Some(start), Some(end)) = (
+                format_local_datetime(draft.start_ms, &tz),
+                format_local_datetime(draft.end_ms, &tz),
+            ) else {
+                ui.set_error_text("Event time is out of range".into());
+                return;
+            };
+            let recurrence = match draft.recurrence {
+                None => 0,
+                Some(rule) => match rule.freq {
+                    Frequency::Daily => 1,
+                    Frequency::Weekly => 2,
+                    Frequency::Monthly => 3,
+                    Frequency::Yearly => 4,
+                },
+            };
+            let until = draft
+                .recurrence
+                .and_then(|rule| rule.until_ms)
+                .and_then(|ms| format_local_date(ms, &tz))
+                .unwrap_or_default();
+            ui.set_editor_id(id);
+            ui.set_editor_title(draft.title.into());
+            ui.set_editor_start(start.into());
+            ui.set_editor_end(end.into());
+            ui.set_editor_all_day(draft.all_day);
+            ui.set_editor_notes(draft.notes.into());
+            ui.set_editor_location(draft.location.into());
+            ui.set_editor_recurrence(recurrence);
+            ui.set_editor_recurrence_until(until.into());
+            ui.set_editor_open(true);
+            ui.set_error_text("".into());
+        }
+    });
+
+    ui.on_save_event({
+        let weak = weak.clone();
+        let state = state.clone();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match save_event_from_ui(&ui, &state) {
+                Ok(saved_id) => {
+                    ui.set_error_text("".into());
+                    ui.set_editor_id(saved_id);
+                    ui.set_editor_open(false);
+                    refresh_calendar(&ui, &state);
+                }
+                Err(error) => ui.set_error_text(error.into()),
+            }
+        }
+    });
+
+    ui.on_delete_event({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let editor_id = ui.get_editor_id();
+            let Ok(record_id) = u64::try_from(id) else {
+                ui.set_error_text("Event not found".into());
+                return;
+            };
+            let result = {
+                let mut state = state.borrow_mut();
+                let AppState {
+                    store,
+                    household,
+                    clock,
+                    ..
+                } = &mut *state;
+                household.delete_event(clock, now_ms(), RecordId(record_id));
+                store.save_household(household).map_err(|e| e.to_string())
+            };
+            match result {
+                Ok(()) => {
+                    ui.set_error_text("".into());
+                    if editor_id == id {
+                        ui.set_editor_open(false);
+                        ui.set_editor_id(0);
+                    }
+                    refresh_calendar(&ui, &state);
+                }
+                Err(error) => ui.set_error_text(error.into()),
+            }
+        }
+    });
+
+    ui.on_cancel_edit({
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_editor_open(false);
+            }
+        }
+    });
+
     Ok(ui)
+}
+
+/// The current local date `(year, month, day)` in `zone`, falling back to UTC for an unknown
+/// zone and to the Unix epoch outside jiff's range.
+fn today_in(zone: &str) -> (i32, u8, u8) {
+    let tz = TimeZone::get(zone).unwrap_or(TimeZone::UTC);
+    let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
+    match Timestamp::from_millisecond(now)
+        .ok()
+        .map(|ts| ts.to_zoned(tz).datetime())
+    {
+        Some(dt) => (
+            i32::from(dt.year()),
+            u8::try_from(dt.month()).unwrap_or(1),
+            u8::try_from(dt.day()).unwrap_or(1),
+        ),
+        None => (1970, 1, 1),
+    }
+}
+
+fn all_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Parses a strict "YYYY-MM-DD" date that exists on the calendar.
+fn parse_iso_date(text: &str) -> Option<(i32, u8, u8)> {
+    let text = text.trim();
+    if !text.is_ascii() || text.len() != 10 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    if !all_digits(&text[0..4]) || !all_digits(&text[5..7]) || !all_digits(&text[8..10]) {
+        return None;
+    }
+    let year: i32 = text[0..4].parse().ok()?;
+    let month: u8 = text[5..7].parse().ok()?;
+    let day: u8 = text[8..10].parse().ok()?;
+    Date::new(
+        i16::try_from(year).ok()?,
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()?;
+    Some((year, month, day))
+}
+
+/// Parses a strict "YYYY-MM" month.
+fn parse_view_month(text: &str) -> Option<(i32, u8)> {
+    let text = text.trim();
+    if !text.is_ascii() || text.len() != 7 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes[4] != b'-' {
+        return None;
+    }
+    if !all_digits(&text[0..4]) || !all_digits(&text[5..7]) {
+        return None;
+    }
+    let year: i32 = text[0..4].parse().ok()?;
+    let month: u8 = text[5..7].parse().ok()?;
+    Date::new(i16::try_from(year).ok()?, i8::try_from(month).ok()?, 1).ok()?;
+    Some((year, month))
+}
+
+fn parse_hhmm(text: &str) -> Option<(u8, u8)> {
+    if !text.is_ascii() || text.len() != 5 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes[2] != b':' {
+        return None;
+    }
+    if !all_digits(&text[0..2]) || !all_digits(&text[3..5]) {
+        return None;
+    }
+    let hour: u8 = text[0..2].parse().ok()?;
+    let minute: u8 = text[3..5].parse().ok()?;
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    Some((hour, minute))
+}
+
+/// Parses "YYYY-MM-DD HH:MM" (or "YYYY-MM-DD" as 00:00) in `tz` to epoch milliseconds.
+fn parse_local_datetime(text: &str, tz: &TimeZone) -> Option<i64> {
+    let text = text.trim();
+    let (date_part, time_part) = match text.split_once(' ') {
+        Some((date, time)) => (date, Some(time)),
+        None => (text, None),
+    };
+    let (year, month, day) = parse_iso_date(date_part)?;
+    let (hour, minute) = match time_part {
+        Some(time) => parse_hhmm(time.trim())?,
+        None => (0, 0),
+    };
+    let date = Date::new(
+        i16::try_from(year).ok()?,
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()?;
+    let datetime = date.at(i8::try_from(hour).ok()?, i8::try_from(minute).ok()?, 0, 0);
+    let zoned = datetime.to_zoned(tz.clone()).ok()?;
+    Some(zoned.timestamp().as_millisecond())
+}
+
+/// The last millisecond of the local day "YYYY-MM-DD" in `tz` (inclusive repeat end).
+fn end_of_local_day_ms(text: &str, tz: &TimeZone) -> Option<i64> {
+    let (year, month, day) = parse_iso_date(text)?;
+    let date = Date::new(
+        i16::try_from(year).ok()?,
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()?;
+    let next_start = date
+        .tomorrow()
+        .ok()?
+        .at(12, 0, 0, 0)
+        .to_zoned(tz.clone())
+        .ok()?
+        .start_of_day()
+        .ok()?
+        .timestamp()
+        .as_millisecond();
+    Some(next_start.saturating_sub(1))
+}
+
+fn format_local_datetime(ms: i64, tz: &TimeZone) -> Option<String> {
+    let dt = Timestamp::from_millisecond(ms)
+        .ok()?
+        .to_zoned(tz.clone())
+        .datetime();
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        dt.year(),
+        dt.month(),
+        dt.day(),
+        dt.hour(),
+        dt.minute()
+    ))
+}
+
+fn format_local_date(ms: i64, tz: &TimeZone) -> Option<String> {
+    let dt = Timestamp::from_millisecond(ms)
+        .ok()?
+        .to_zoned(tz.clone())
+        .datetime();
+    Some(format!(
+        "{:04}-{:02}-{:02}",
+        dt.year(),
+        dt.month(),
+        dt.day()
+    ))
+}
+
+fn month_title(month: Option<(i32, u8)>) -> String {
+    const NAMES: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    match month {
+        Some((year, month)) => match NAMES.get(usize::from(month.saturating_sub(1))) {
+            Some(name) if (1..=12).contains(&month) => format!("{name} {year}"),
+            _ => format!("{year:04}-{month:02}"),
+        },
+        None => String::new(),
+    }
+}
+
+/// Recomputes the month grid, week strip and selected-day list from the UI's zone and dates.
+fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
+    let zone = ui.get_zone().to_string();
+    let view_month = ui.get_view_month().to_string();
+    let selected_day = ui.get_selected_day().to_string();
+    let month = parse_view_month(&view_month);
+    let selected = parse_iso_date(&selected_day);
+    let (month_days, week_days, day_events) = {
+        let state = state.borrow();
+        let month_days = match month {
+            Some((year, month)) => viewmodel::month_cells(&state.household, year, month, &zone),
+            None => Vec::new(),
+        };
+        let week_days = match selected {
+            Some(day) => viewmodel::week_days(&state.household, day, &zone),
+            None => Vec::new(),
+        };
+        let day_events = match selected {
+            Some(day) => viewmodel::events_for_day(&state.household, day, &zone),
+            None => Vec::new(),
+        };
+        (month_days, week_days, day_events)
+    };
+    ui.set_month_title(month_title(month).into());
+    ui.set_month_days(slint::ModelRc::new(slint::VecModel::from(month_days)));
+    ui.set_week_days(slint::ModelRc::new(slint::VecModel::from(week_days)));
+    ui.set_day_events(slint::ModelRc::new(slint::VecModel::from(day_events)));
+}
+
+/// Reads the editor fields from the UI, validates them and stores the event. Returns the saved
+/// record id.
+fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<i32, String> {
+    let zone_name = ui.get_zone().to_string();
+    let editor_id = ui.get_editor_id();
+    let title = ui.get_editor_title().to_string();
+    let start_text = ui.get_editor_start().to_string();
+    let end_text = ui.get_editor_end().to_string();
+    let all_day = ui.get_editor_all_day();
+    let notes = ui.get_editor_notes().to_string();
+    let location = ui.get_editor_location().to_string();
+    let recurrence_choice = ui.get_editor_recurrence();
+    let until_text = ui.get_editor_recurrence_until().to_string();
+
+    if title.trim().is_empty() {
+        return Err("Title is required".to_string());
+    }
+    let tz = TimeZone::get(&zone_name).map_err(|_| format!("Unknown time zone: {zone_name}"))?;
+    let start_ms = parse_local_datetime(&start_text, &tz)
+        .ok_or_else(|| "Invalid start date or time".to_string())?;
+    let end_ms = parse_local_datetime(&end_text, &tz)
+        .ok_or_else(|| "Invalid end date or time".to_string())?;
+    if end_ms < start_ms {
+        return Err("Event ends before it starts".to_string());
+    }
+    let freq = match recurrence_choice {
+        0 => None,
+        1 => Some(Frequency::Daily),
+        2 => Some(Frequency::Weekly),
+        3 => Some(Frequency::Monthly),
+        4 => Some(Frequency::Yearly),
+        _ => return Err("Invalid recurrence".to_string()),
+    };
+    let recurrence = match freq {
+        None => None,
+        Some(freq) => {
+            let until_ms = if until_text.trim().is_empty() {
+                None
+            } else {
+                Some(
+                    end_of_local_day_ms(&until_text, &tz)
+                        .ok_or_else(|| "Invalid repeat end date".to_string())?,
+                )
+            };
+            Some(Recurrence { freq, until_ms })
+        }
+    };
+    let draft = EventDraft {
+        title,
+        start_ms,
+        end_ms,
+        all_day,
+        zone: zone_name,
+        notes,
+        location,
+        recurrence,
+    };
+
+    let now_ms = now_ms();
+    let mut state = state.borrow_mut();
+    let AppState {
+        store,
+        household,
+        clock,
+        ..
+    } = &mut *state;
+    let id = if editor_id > 0 {
+        RecordId(editor_id as u64)
+    } else {
+        household.next_record_id()
+    };
+    household
+        .upsert_event(clock, now_ms, id, draft)
+        .map_err(|error| error.to_string())?;
+    store
+        .save_household(household)
+        .map_err(|error| error.to_string())?;
+    Ok(i32::try_from(id.0).unwrap_or(i32::MAX))
 }
 
 /// Copies the settings screen's fields into the household and settings, then persists both.
