@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
 
 export struct TaskRow {
     id: int,
@@ -19,47 +20,66 @@ export component TasksScreen inherits Rectangle {
     callback delete-task(int);
     callback toggle-task(int, bool);
 
-    background: #fafafa;
+    background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: 12px;
-            spacing: 8px;
+            padding: Theme.space-lg;
+            spacing: Theme.space-md;
             alignment: start;
 
-            Text {
+            PageTitle {
                 text: "Tasks";
-                font-size: 24px;
-                font-weight: 700;
             }
 
             Button {
                 text: "Add task";
                 primary: true;
                 height: 48px;
+                horizontal-stretch: 1;
                 clicked => { root.new-task(); }
             }
 
-            if root.error-text != "" : Text {
+            ErrorBanner {
                 text: root.error-text;
-                color: #c62828;
-                wrap: word-wrap;
             }
 
-            if root.task-rows.length == 0 : Text {
-                text: "No tasks yet.";
-                font-size: 14px;
-                color: #666666;
+            if root.task-rows.length == 0 : Rectangle {
+                height: 80px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                VerticalBox {
+                    padding: Theme.space-md;
+                    spacing: Theme.space-xs;
+                    alignment: center;
+
+                    Text {
+                        text: "No tasks yet.";
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                    }
+                    Text {
+                        text: "Add a task to share it with your household.";
+                        font-size: 13px;
+                        color: Theme.text-tertiary;
+                        wrap: word-wrap;
+                    }
+                }
             }
 
             for row in root.task-rows : Rectangle {
-                height: 56px;
-                background: #ffffff;
-                border-radius: 6px;
+                height: 64px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
 
                 HorizontalBox {
-                    padding: 4px;
-                    spacing: 4px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     CheckBox {
                         checked: row.done;
@@ -77,9 +97,9 @@ export component TasksScreen inherits Rectangle {
                         Text {
                             text: row.title;
                             font-size: 15px;
-                            font-weight: 600;
+                            font-weight: row.done ? 400 : 600;
                             overflow: elide;
-                            color: row.done ? #888888 : #1a1a1a;
+                            color: row.done ? Theme.text-tertiary : Theme.text;
                         }
                         Text {
                             visible: row.due != "" || row.assignee != "";
@@ -87,19 +107,21 @@ export component TasksScreen inherits Rectangle {
                                 ? row.due + " · " + row.assignee
                                 : (row.due != "" ? row.due : row.assignee);
                             font-size: 13px;
-                            color: #555555;
+                            color: Theme.text-secondary;
                             overflow: elide;
                         }
                     }
 
                     Button {
                         text: "Edit";
+                        accessible-label: "Edit " + row.title;
                         width: 56px;
                         height: 48px;
                         clicked => { root.edit-task(row.id); }
                     }
                     Button {
                         text: "Delete";
+                        accessible-label: "Delete " + row.title;
                         width: 68px;
                         height: 48px;
                         clicked => { root.delete-task(row.id); }
@@ -126,48 +148,57 @@ export component TaskEditor inherits Rectangle {
     callback delete-task(int);
     callback cancel-task-edit();
 
-    background: #fafafa;
+    background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: 16px;
-            spacing: 8px;
+            padding: Theme.space-lg;
+            spacing: Theme.space-md;
             alignment: start;
 
-            Text {
+            PageTitle {
                 text: root.task-editor-id > 0 ? "Edit task" : "New task";
-                font-size: 24px;
-                font-weight: 700;
             }
 
-            Text {
-                text: "Title";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.task-editor-title;
-                placeholder-text: "Title";
-                height: 48px;
-            }
-
-            Text {
-                text: "Notes";
-                font-size: 14px;
-            }
-            LineEdit {
-                text <=> root.task-editor-notes;
-                placeholder-text: "Notes";
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Title"; }
+                LineEdit {
+                    text <=> root.task-editor-title;
+                    placeholder-text: "Title";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            Text {
-                text: "Due date (YYYY-MM-DD, optional)";
-                font-size: 14px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Notes"; }
+                TextEdit {
+                    text <=> root.task-editor-notes;
+                    placeholder-text: "Notes";
+                    height: 88px;
+                    horizontal-stretch: 1;
+                }
             }
-            LineEdit {
-                text <=> root.task-editor-due;
-                placeholder-text: "YYYY-MM-DD";
-                height: 48px;
+
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Due date"; }
+                Text {
+                    text: "YYYY-MM-DD, optional";
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                }
+                LineEdit {
+                    text <=> root.task-editor-due;
+                    placeholder-text: "YYYY-MM-DD";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
             CheckBox {
@@ -176,29 +207,29 @@ export component TaskEditor inherits Rectangle {
                 height: 48px;
             }
 
-            Text {
-                text: "Assignee";
-                font-size: 14px;
-            }
-            ComboBox {
-                model: [
-                    "Unassigned",
-                    root.name-a != "" ? root.name-a : "Person A",
-                    root.name-b != "" ? root.name-b : "Person B",
-                ];
-                current-index <=> root.task-editor-assignee;
-                height: 48px;
+            VerticalBox {
+                spacing: Theme.space-xs;
+                alignment: start;
+                FieldLabel { text: "Assignee"; }
+                ComboBox {
+                    model: [
+                        "Unassigned",
+                        root.name-a != "" ? root.name-a : "Person A",
+                        root.name-b != "" ? root.name-b : "Person B",
+                    ];
+                    current-index <=> root.task-editor-assignee;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                }
             }
 
-            if root.error-text != "" : Text {
+            ErrorBanner {
                 text: root.error-text;
-                color: #c62828;
-                wrap: word-wrap;
             }
 
             HorizontalBox {
                 height: 48px;
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 Button {
                     text: "Cancel";

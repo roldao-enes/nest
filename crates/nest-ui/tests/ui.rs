@@ -88,6 +88,26 @@ fn calendar_controls_and_errors_are_accessible() {
 }
 
 #[test]
+fn tasks_screen_exposes_accessible_row_actions() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    assert!(has_accessible_label(&ui, "Add task"));
+
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.invoke_save_task();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert!(has_accessible_label(&ui, "Edit Buy milk"));
+    assert!(has_accessible_label(&ui, "Delete Buy milk"));
+}
+
+#[test]
 fn settings_persist_across_restarts() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
