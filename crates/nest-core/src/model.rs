@@ -6,9 +6,7 @@ use crate::field::Lww;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Placeholder; Task 6 replaces it with the real recurrence rule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Recurrence;
+pub use crate::recurrence::Recurrence;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RecordId(pub u64);
@@ -100,7 +98,7 @@ impl EventRec {
             zone: self.zone.value.clone(),
             notes: self.notes.value.clone(),
             location: self.location.value.clone(),
-            recurrence: self.recurrence.value.clone(),
+            recurrence: self.recurrence.value,
         }
     }
 
@@ -575,13 +573,36 @@ mod tests {
     fn json_round_trip_equals() {
         let mut h = Household::default();
         let mut c = clock(1);
-        // The placeholder unit `Recurrence` serializes as null, so Some(..) cannot round-trip yet.
-        h.upsert_event(&mut c, NOW, RecordId(42), ev("a")).unwrap();
+        let mut e = ev("a");
+        e.recurrence = Some(Recurrence {
+            freq: crate::recurrence::Frequency::Weekly,
+            until_ms: Some(5_000),
+        });
+        h.upsert_event(&mut c, NOW, RecordId(42), e).unwrap();
         h.upsert_task(&mut c, NOW, RecordId(u64::MAX), task("t"))
             .unwrap();
         h.set_name(&mut c, NOW, Person::B, "Bo".into());
         let json = serde_json::to_string(&h).unwrap();
         assert_eq!(serde_json::from_str::<Household>(&json).unwrap(), h);
+    }
+
+    #[test]
+    fn recurrence_survives_json_and_merges() {
+        let rule = Recurrence {
+            freq: crate::recurrence::Frequency::Weekly,
+            until_ms: Some(5_000),
+        };
+        let mut a = Household::default();
+        let mut ca = clock(1);
+        let mut e = ev("a");
+        e.recurrence = Some(rule);
+        a.upsert_event(&mut ca, NOW, RecordId(1), e).unwrap();
+        let json = serde_json::to_string(&a).unwrap();
+        let back: Household = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.live_events()[0].1.recurrence, Some(rule));
+        let mut b = Household::default();
+        b.merge(&back);
+        assert_eq!(b.live_events()[0].1.recurrence, Some(rule));
     }
 
     #[test]

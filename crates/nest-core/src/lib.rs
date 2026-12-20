@@ -5,6 +5,7 @@
 pub mod clock;
 pub mod field;
 pub mod model;
+pub mod recurrence;
 
 use std::fs;
 use std::io;
