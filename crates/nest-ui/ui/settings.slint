@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Button, CheckBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+
+export component SettingsScreen inherits Rectangle {
+    in-out property <bool> me-is-b: false;
+    in-out property <string> name-a: "";
+    in-out property <string> name-b: "";
+    in-out property <string> hub-addr: "";
+    in-out property <string> key-hex: "";
+    in property <string> last-sync-text: "";
+    in property <string> error-text: "";
+    callback save-settings();
+
+    background: #fafafa;
+
+    ScrollView {
+        VerticalBox {
+            padding: 16px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                text: "Settings";
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            CheckBox {
+                text: "I am person B";
+                checked <=> root.me-is-b;
+                height: 48px;
+            }
+
+            Text {
+                text: "Person A name";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.name-a;
+                placeholder-text: "Name";
+                height: 48px;
+            }
+
+            Text {
+                text: "Person B name";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.name-b;
+                placeholder-text: "Name";
+                height: 48px;
+            }
+
+            Text {
+                text: "Sync hub address";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.hub-addr;
+                placeholder-text: "host:port";
+                height: 48px;
+            }
+
+            Text {
+                text: "Pairing key (hex)";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.key-hex;
+                placeholder-text: "64 hex characters";
+                height: 48px;
+            }
+
+            Button {
+                text: "Save";
+                primary: true;
+                height: 48px;
+                clicked => { root.save-settings(); }
+            }
+
+            Text {
+                text: root.last-sync-text;
+                font-size: 14px;
+            }
+
+            if root.error-text != "" : Text {
+                text: root.error-text;
+                color: #c62828;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

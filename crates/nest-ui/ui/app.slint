@@ -1,28 +1,134 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { VerticalBox } from "std-widgets.slint";
+import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
+import { SettingsScreen } from "settings.slint";
+
+export struct EventRow {
+    id: int,
+    title: string,
+    time: string,
+    all-day: bool,
+    location: string,
+}
+
+export struct TaskRow {
+    id: int,
+    title: string,
+    done: bool,
+    due: string,
+    assignee: string,
+}
+
+component PlaceholderTab inherits Rectangle {
+    in property <string> heading;
+    in property <string> hint;
+
+    VerticalBox {
+        alignment: center;
+        spacing: 8px;
+        padding: 24px;
+
+        Text {
+            text: root.heading;
+            font-size: 24px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.hint;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
 
 export component MainWindow inherits Window {
     title: "Nest";
     preferred-width: 420px;
-    preferred-height: 360px;
+    preferred-height: 640px;
     min-width: 320px;
+    min-height: 480px;
 
-    in property <int> event-count;
+    in-out property <bool> me-is-b: false;
+    in-out property <string> name-a: "";
+    in-out property <string> name-b: "";
+    in-out property <string> hub-addr: "";
+    in-out property <string> key-hex: "";
+    in-out property <string> last-sync-text: "";
+    in-out property <string> error-text: "";
+    property <int> current-tab: 0;
+
+    callback save-settings();
 
     VerticalBox {
-        alignment: start;
-        spacing: 12px;
-        padding: 20px;
+        spacing: 0px;
 
-        Text {
-            text: "Nest";
-            font-size: 28px;
-            font-weight: 700;
-            accessible-role: none;
+        Rectangle {
+            vertical-stretch: 1;
+            horizontal-stretch: 1;
+            background: #fafafa;
+
+            if root.current-tab == 0 : PlaceholderTab {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                heading: "Calendar";
+                hint: "Events for the selected day will appear here.";
+            }
+            if root.current-tab == 1 : PlaceholderTab {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                heading: "Tasks";
+                hint: "Shared to-do items will appear here.";
+            }
+            if root.current-tab == 2 : SettingsScreen {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                me-is-b <=> root.me-is-b;
+                name-a <=> root.name-a;
+                name-b <=> root.name-b;
+                hub-addr <=> root.hub-addr;
+                key-hex <=> root.key-hex;
+                last-sync-text: root.last-sync-text;
+                error-text: root.error-text;
+                save-settings => { root.save-settings(); }
+            }
         }
-        Text {
-            text: "\{root.event-count} event(s) in the household.";
-            wrap: word-wrap;
+
+        Rectangle {
+            height: 64px;
+            background: #e8e8e8;
+
+            HorizontalBox {
+                padding: 4px;
+                spacing: 4px;
+
+                Button {
+                    text: "Calendar";
+                    primary: root.current-tab == 0;
+                    height: 56px;
+                    horizontal-stretch: 1;
+                    clicked => { root.current-tab = 0; }
+                }
+                Button {
+                    text: "Tasks";
+                    primary: root.current-tab == 1;
+                    height: 56px;
+                    horizontal-stretch: 1;
+                    clicked => { root.current-tab = 1; }
+                }
+                Button {
+                    text: "Settings";
+                    primary: root.current-tab == 2;
+                    height: 56px;
+                    horizontal-stretch: 1;
+                    clicked => { root.current-tab = 2; }
+                }
+            }
         }
     }
 }

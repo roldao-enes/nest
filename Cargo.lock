@@ -3245,6 +3245,7 @@ version = "0.2.0"
 dependencies = [
  "directories",
  "i-slint-backend-testing",
+ "jiff",
  "nest-core",
  "slint",
  "slint-build",

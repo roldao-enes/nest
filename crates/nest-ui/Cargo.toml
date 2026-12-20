@@ -24,6 +24,7 @@ path = "src/main.rs"
 unsafe_code = "deny"
 
 [dependencies]
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 nest-core = { path = "../nest-core" }
 slint.workspace = true
 thiserror = "2"
