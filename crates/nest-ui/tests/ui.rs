@@ -3,6 +3,7 @@
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
 use nest_core::clock::{Clock, DeviceId, MAX_SKEW_MS};
 use nest_core::model::{EventDraft, Person, RecordId};
+use i_slint_backend_testing::ElementHandle;
 use nest_core::{Household, Settings, Store};
 use slint::Model;
 use std::net::TcpListener;
@@ -21,6 +22,10 @@ fn ms(zone: &str, year: i16, month: i8, day: i8, hour: i8, minute: i8) -> i64 {
         .as_millisecond()
 }
 
+fn has_accessible_label(ui: &nest_ui::MainWindow, label: &str) -> bool {
+    ElementHandle::find_by_accessible_label(ui, label).next().is_some()
+}
+
 fn day_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
     ui.get_day_events()
         .iter()
@@ -33,6 +38,20 @@ fn month_cell_has_events(ui: &nest_ui::MainWindow, date: &str) -> Option<bool> {
         .iter()
         .find(|cell| cell.date.as_str() == date)
         .map(|cell| cell.has_events)
+}
+
+#[test]
+fn main_window_exposes_accessible_shell_controls() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    for label in ["Refresh sync", "Calendar", "Tasks", "Settings", "Not synced"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
 }
 
 #[test]

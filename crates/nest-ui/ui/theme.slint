@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Palette } from "std-widgets.slint";
+
+// Shared semantic design tokens and small presentational components.
+// Screens must take colors, spacing and radii from here rather than hardcoding them.
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <brush> background: Palette.background;
+    out property <brush> surface: dark ? #242424 : #ffffff;
+    out property <brush> surface-muted: Palette.alternate-background;
+    out property <brush> text: Palette.foreground;
+    out property <brush> text-secondary: dark ? #FFFFFFC9 : #00000099;
+    out property <brush> text-tertiary: dark ? #FFFFFF8A : #00000073;
+    out property <brush> border: dark ? #FFFFFF1F : #0000001A;
+    out property <brush> accent: Palette.accent-background;
+    out property <brush> accent-text: Palette.accent-foreground;
+    out property <brush> accent-soft: dark ? #60CDFF24 : #005FB814;
+    out property <brush> danger: dark ? #FF99A4 : #C42B1C;
+    out property <brush> danger-surface: dark ? #FF99A41F : #C42B1C14;
+    out property <brush> success: dark ? #6CCB5F : #0F7B0F;
+    out property <brush> success-surface: dark ? #6CCB5F1F : #0F7B0F14;
+
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 12px;
+    out property <length> space-lg: 16px;
+    out property <length> space-xl: 24px;
+
+    out property <length> touch-target: 48px;
+    out property <length> page-max-width: 560px;
+    out property <length> title-size: 26px;
+    out property <length> section-size: 16px;
+    out property <length> body-size: 15px;
+    out property <length> caption-size: 13px;
+}
+
+export component PageTitle inherits Text {
+    font-size: Theme.title-size;
+    font-weight: 700;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+export component SectionTitle inherits Text {
+    font-size: Theme.section-size;
+    font-weight: 600;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+export component FieldLabel inherits Text {
+    font-size: Theme.caption-size;
+    font-weight: 500;
+    color: Theme.text-secondary;
+    height: 20px;
+    vertical-alignment: center;
+}
+
+export component ErrorBanner inherits Rectangle {
+    in property <string> text;
+
+    visible: root.text != "";
+    background: Theme.danger-surface;
+    border-width: 1px;
+    border-color: Theme.danger;
+    border-radius: Theme.radius-sm;
+
+    HorizontalLayout {
+        padding: Theme.space-sm;
+
+        Text {
+            text: root.text;
+            color: Theme.danger;
+            font-size: Theme.caption-size;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}

@@ -4,6 +4,7 @@ import { CalendarScreen, DayCell, EventRow } from "calendar.slint";
 import { EventEditor } from "event_editor.slint";
 import { SettingsScreen } from "settings.slint";
 import { TaskEditor, TaskRow, TasksScreen } from "tasks.slint";
+import { Theme } from "theme.slint";
 
 export component MainWindow inherits Window {
     title: "Nest";
@@ -11,6 +12,7 @@ export component MainWindow inherits Window {
     preferred-height: 640px;
     min-width: 360px;
     min-height: 480px;
+    background: Theme.background;
 
     in-out property <bool> me-is-b: false;
     in-out property <string> name-a: "";
@@ -48,6 +50,12 @@ export component MainWindow inherits Window {
     in-out property <string> task-editor-due: "";
     in-out property <int> task-editor-assignee: 0;
     property <int> current-tab: 0;
+    property <string> sync-status-label: root.sync-status == "" ? "Not synced" : root.sync-status;
+    property <brush> sync-status-color: root.sync-status == "Synced"
+        ? Theme.success
+        : (root.sync-status == "Syncing…"
+            ? Theme.accent
+            : (root.sync-status == "" ? Theme.text-secondary : Theme.danger));
 
     callback save-settings();
     callback select-day(string);
@@ -70,16 +78,28 @@ export component MainWindow inherits Window {
         spacing: 0px;
 
         Rectangle {
-            height: 56px;
-            background: #eeeeee;
+            height: 64px;
+            background: Theme.surface;
 
             HorizontalBox {
-                padding: 4px;
-                spacing: 8px;
+                padding-left: Theme.space-md;
+                padding-right: Theme.space-md;
+                padding-top: Theme.space-sm;
+                padding-bottom: Theme.space-sm;
+                spacing: Theme.space-sm;
 
                 Text {
-                    text: root.sync-status;
-                    font-size: 14px;
+                    text: "Nest";
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.sync-status-label;
+                    color: root.sync-status-color;
+                    font-size: Theme.caption-size;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;
@@ -87,132 +107,168 @@ export component MainWindow inherits Window {
 
                 Button {
                     text: "Refresh";
-                    height: 48px;
-                    width: 96px;
+                    accessible-label: "Refresh sync";
+                    height: Theme.touch-target;
+                    width: 92px;
                     clicked => { root.sync-now(); }
                 }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                width: parent.width;
+                background: Theme.border;
             }
         }
 
         Rectangle {
             vertical-stretch: 1;
             horizontal-stretch: 1;
-            background: #fafafa;
+            background: Theme.background;
 
-            if root.current-tab == 0 : CalendarScreen {
-                x: 0;
-                y: 0;
-                width: parent.width;
+            Rectangle {
+                x: max(0px, (root.width - Theme.page-max-width) / 2);
+                width: min(root.width, Theme.page-max-width);
                 height: parent.height;
-                month-title: root.month-title;
-                month-start-offset: root.month-start-offset;
-                selected-day: root.selected-day;
-                month-days: root.month-days;
-                week-days: root.week-days;
-                day-events: root.day-events;
-                select-day(date) => { root.select-day(date); }
-                shift-month(delta) => { root.shift-month(delta); }
-                edit-event(id) => { root.edit-event(id); }
-                new-event => { root.new-event(); }
-            }
-            if root.current-tab == 1 : TasksScreen {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                task-rows: root.task-rows;
-                error-text: root.error-text;
-                new-task => { root.new-task(); }
-                edit-task(id) => { root.edit-task(id); }
-                delete-task(id) => { root.delete-task(id); }
-                toggle-task(id, done) => { root.toggle-task(id, done); }
-            }
-            if root.current-tab == 2 : SettingsScreen {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                me-is-b <=> root.me-is-b;
-                name-a <=> root.name-a;
-                name-b <=> root.name-b;
-                hub-addr <=> root.hub-addr;
-                key-hex <=> root.key-hex;
-                last-sync-text: root.last-sync-text;
-                error-text: root.error-text;
-                save-settings => { root.save-settings(); }
+                background: Theme.background;
+
+                if root.current-tab == 0 : CalendarScreen {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    month-title: root.month-title;
+                    month-start-offset: root.month-start-offset;
+                    selected-day: root.selected-day;
+                    month-days: root.month-days;
+                    week-days: root.week-days;
+                    day-events: root.day-events;
+                    select-day(date) => { root.select-day(date); }
+                    shift-month(delta) => { root.shift-month(delta); }
+                    edit-event(id) => { root.edit-event(id); }
+                    new-event => { root.new-event(); }
+                }
+                if root.current-tab == 1 : TasksScreen {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    task-rows: root.task-rows;
+                    error-text: root.error-text;
+                    new-task => { root.new-task(); }
+                    edit-task(id) => { root.edit-task(id); }
+                    delete-task(id) => { root.delete-task(id); }
+                    toggle-task(id, done) => { root.toggle-task(id, done); }
+                }
+                if root.current-tab == 2 : SettingsScreen {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    me-is-b <=> root.me-is-b;
+                    name-a <=> root.name-a;
+                    name-b <=> root.name-b;
+                    hub-addr <=> root.hub-addr;
+                    key-hex <=> root.key-hex;
+                    last-sync-text: root.last-sync-text;
+                    error-text: root.error-text;
+                    save-settings => { root.save-settings(); }
+                }
             }
         }
 
         Rectangle {
             height: 64px;
-            background: #e8e8e8;
+            background: Theme.surface;
 
             HorizontalBox {
-                padding: 4px;
-                spacing: 4px;
+                padding: Theme.space-sm;
+                spacing: Theme.space-sm;
 
                 Button {
                     text: "Calendar";
                     primary: root.current-tab == 0;
-                    height: 56px;
+                    height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 0; }
                 }
                 Button {
                     text: "Tasks";
                     primary: root.current-tab == 1;
-                    height: 56px;
+                    height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 1; }
                 }
                 Button {
                     text: "Settings";
                     primary: root.current-tab == 2;
-                    height: 56px;
+                    height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 2; }
                 }
             }
+
+            Rectangle {
+                y: 0;
+                height: 1px;
+                width: parent.width;
+                background: Theme.border;
+            }
         }
     }
 
-    if root.editor-open : EventEditor {
+    if root.editor-open : Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        editor-id <=> root.editor-id;
-        editor-title <=> root.editor-title;
-        editor-start <=> root.editor-start;
-        editor-end <=> root.editor-end;
-        editor-all-day <=> root.editor-all-day;
-        editor-notes <=> root.editor-notes;
-        editor-location <=> root.editor-location;
-        editor-recurrence <=> root.editor-recurrence;
-        editor-recurrence-until <=> root.editor-recurrence-until;
-        error-text: root.error-text;
-        save-event => { root.save-event(); }
-        delete-event(id) => { root.delete-event(id); }
-        cancel-edit => { root.cancel-edit(); }
+        background: Theme.background;
+
+        EventEditor {
+            x: max(0px, (root.width - Theme.page-max-width) / 2);
+            width: min(root.width, Theme.page-max-width);
+            height: root.height;
+            editor-id <=> root.editor-id;
+            editor-title <=> root.editor-title;
+            editor-start <=> root.editor-start;
+            editor-end <=> root.editor-end;
+            editor-all-day <=> root.editor-all-day;
+            editor-notes <=> root.editor-notes;
+            editor-location <=> root.editor-location;
+            editor-recurrence <=> root.editor-recurrence;
+            editor-recurrence-until <=> root.editor-recurrence-until;
+            error-text: root.error-text;
+            save-event => { root.save-event(); }
+            delete-event(id) => { root.delete-event(id); }
+            cancel-edit => { root.cancel-edit(); }
+        }
     }
 
-    if root.task-editor-open : TaskEditor {
+    if root.task-editor-open : Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        task-editor-id <=> root.task-editor-id;
-        task-editor-title <=> root.task-editor-title;
-        task-editor-notes <=> root.task-editor-notes;
-        task-editor-done <=> root.task-editor-done;
-        task-editor-due <=> root.task-editor-due;
-        task-editor-assignee <=> root.task-editor-assignee;
-        name-a: root.name-a;
-        name-b: root.name-b;
-        error-text: root.error-text;
-        save-task => { root.save-task(); }
-        delete-task(id) => { root.delete-task(id); }
-        cancel-task-edit => { root.cancel-task-edit(); }
+        background: Theme.background;
+
+        TaskEditor {
+            x: max(0px, (root.width - Theme.page-max-width) / 2);
+            width: min(root.width, Theme.page-max-width);
+            height: root.height;
+            task-editor-id <=> root.task-editor-id;
+            task-editor-title <=> root.task-editor-title;
+            task-editor-notes <=> root.task-editor-notes;
+            task-editor-done <=> root.task-editor-done;
+            task-editor-due <=> root.task-editor-due;
+            task-editor-assignee <=> root.task-editor-assignee;
+            name-a: root.name-a;
+            name-b: root.name-b;
+            error-text: root.error-text;
+            save-task => { root.save-task(); }
+            delete-task(id) => { root.delete-task(id); }
+            cancel-task-edit => { root.cancel-task-edit(); }
+        }
     }
 
     Timer {
