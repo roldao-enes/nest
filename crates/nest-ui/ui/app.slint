@@ -52,6 +52,7 @@ export component MainWindow inherits Window {
     in-out property <string> zone: "UTC";
     in-out property <string> view-month: "";
     in-out property <string> month-title: "";
+    in-out property <int> month-start-offset: 0;
     in-out property <string> selected-day: "";
     in-out property <[DayCell]> month-days;
     in-out property <[DayCell]> week-days;
@@ -91,6 +92,7 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 month-title: root.month-title;
+                month-start-offset: root.month-start-offset;
                 selected-day: root.selected-day;
                 month-days: root.month-days;
                 week-days: root.week-days;

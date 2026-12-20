@@ -468,6 +468,21 @@ fn month_title(month: Option<(i32, u8)>) -> String {
     }
 }
 
+/// How many blank cells precede the 1st of `year`-`month` in a Monday-first grid
+/// (Monday = 0 through Sunday = 6), or 0 for an invalid month.
+fn month_start_offset_for(year: i32, month: u8) -> i32 {
+    let Ok(year) = i16::try_from(year) else {
+        return 0;
+    };
+    let Ok(month) = i8::try_from(month) else {
+        return 0;
+    };
+    match Date::new(year, month, 1) {
+        Ok(first) => i32::from(first.weekday().to_monday_zero_offset()),
+        Err(_) => 0,
+    }
+}
+
 /// Recomputes the month grid, week strip and selected-day list from the UI's zone and dates.
 fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let zone = ui.get_zone().to_string();
@@ -475,6 +490,10 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let selected_day = ui.get_selected_day().to_string();
     let month = parse_view_month(&view_month);
     let selected = parse_iso_date(&selected_day);
+    let month_start_offset = match month {
+        Some((year, month)) => month_start_offset_for(year, month),
+        None => 0,
+    };
     let (month_days, week_days, day_events) = {
         let state = state.borrow();
         let month_days = match month {
@@ -492,6 +511,7 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         (month_days, week_days, day_events)
     };
     ui.set_month_title(month_title(month).into());
+    ui.set_month_start_offset(month_start_offset);
     ui.set_month_days(slint::ModelRc::new(slint::VecModel::from(month_days)));
     ui.set_week_days(slint::ModelRc::new(slint::VecModel::from(week_days)));
     ui.set_day_events(slint::ModelRc::new(slint::VecModel::from(day_events)));

@@ -18,6 +18,7 @@ export struct DayCell {
 // Month grid with event dots, week strip, day list and an add button.
 export component CalendarScreen inherits Rectangle {
     in property <string> month-title: "";
+    in property <int> month-start-offset: 0;
     in property <string> selected-day: "";
     in property <[DayCell]> month-days;
     in property <[DayCell]> week-days;
@@ -117,34 +118,42 @@ export component CalendarScreen inherits Rectangle {
 
                     for col in 7 : Rectangle {
                         property <int> cell-index: row * 7 + col;
-                        property <bool> cell-valid: cell-index < root.month-days.length;
-                        property <DayCell> cell-data: root.month-days[cell-index];
+                        property <int> day-index: cell-index - root.month-start-offset;
 
                         height: 48px;
                         horizontal-stretch: 1;
-                        background: cell-valid && cell-data.date == root.selected-day ? #bbdefb : transparent;
-                        border-radius: 6px;
+                        background: transparent;
 
-                        VerticalBox {
-                            visible: cell-valid;
-                            alignment: center;
-                            spacing: 2px;
+                        if day-index >= 0 && day-index < root.month-days.length : Rectangle {
+                            property <DayCell> cell-data: root.month-days[day-index];
 
-                            Text {
-                                text: cell-data.day;
-                                font-size: 16px;
-                                horizontal-alignment: center;
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            background: cell-data.date == root.selected-day ? #bbdefb : transparent;
+                            border-radius: 6px;
+
+                            VerticalBox {
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: cell-data.day;
+                                    font-size: 16px;
+                                    horizontal-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: cell-data.has-events ? #1976d2 : transparent;
+                                }
                             }
-                            Rectangle {
-                                width: 6px;
-                                height: 6px;
-                                border-radius: 3px;
-                                background: cell-data.has-events ? #1976d2 : transparent;
-                            }
-                        }
 
-                        if cell-valid : TouchArea {
-                            clicked => { root.select-day(cell-data.date); }
+                            TouchArea {
+                                clicked => { root.select-day(cell-data.date); }
+                            }
                         }
                     }
                 }

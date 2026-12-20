@@ -61,6 +61,24 @@ fn last_sync_text_says_never_on_first_run() {
 }
 
 #[test]
+fn month_grid_starts_on_the_right_weekday() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.set_zone("UTC".into());
+
+    // 1 May 2027 is a Saturday: five blank cells precede day 1.
+    ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(ui.get_view_month().as_str(), "2027-05");
+    assert_eq!(ui.get_month_start_offset(), 5);
+
+    // 1 February 2027 is a Monday: the grid starts with day 1.
+    ui.invoke_select_day("2027-02-10".into());
+    assert_eq!(ui.get_view_month().as_str(), "2027-02");
+    assert_eq!(ui.get_month_start_offset(), 0);
+}
+
+#[test]
 fn adding_an_event_shows_it_on_that_day() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
