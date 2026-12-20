@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 
 pub use crate::recurrence::Recurrence;
 
+/// The half-year window used to chunk households for sync: 183 days in milliseconds.
+const SYNC_WINDOW_MS: i64 = 183 * 24 * 60 * 60 * 1000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RecordId(pub u64);
 
@@ -329,6 +332,31 @@ impl Household {
         }
     }
 
+    /// Split this household into sync-sized pieces: one per non-empty half-year window
+    /// of event start times, in ascending window order, followed by a final piece
+    /// holding all tasks and names. There is always at least one piece, and merging all
+    /// pieces with [`Household::merge`] restores the original household.
+    pub fn sync_chunks(&self) -> Vec<Household> {
+        let mut buckets: BTreeMap<i64, BTreeMap<RecordId, EventRec>> = BTreeMap::new();
+        for (id, rec) in &self.events {
+            let bucket = rec.start_ms.value.div_euclid(SYNC_WINDOW_MS);
+            buckets.entry(bucket).or_default().insert(*id, rec.clone());
+        }
+        let mut chunks: Vec<Household> = buckets
+            .into_values()
+            .map(|events| Household {
+                events,
+                ..Household::default()
+            })
+            .collect();
+        chunks.push(Household {
+            tasks: self.tasks.clone(),
+            names: self.names.clone(),
+            ..Household::default()
+        });
+        chunks
+    }
+
     pub fn merge(&mut self, other: &Household) {
         merge_map(&mut self.events, &other.events, EventRec::merge);
         merge_map(&mut self.tasks, &other.tasks, TaskRec::merge);
@@ -619,5 +647,77 @@ mod tests {
         assert!(far.check_skew(NOW + year).is_ok());
         assert!(Household::default().check_skew(0).is_ok());
         assert!(far.max_stamp().is_some());
+    }
+
+    #[test]
+    fn sync_chunks_keeps_events_in_their_half_year_buckets() {
+        const HALF_YEAR_MS: i64 = 183 * 24 * 60 * 60 * 1000;
+        let mut h = Household::default();
+        let mut c = clock(1);
+        let mut early = ev("early");
+        early.start_ms = 1_000;
+        early.end_ms = 2_000;
+        let mut late = ev("late in the same window");
+        late.start_ms = HALF_YEAR_MS - 1_000;
+        late.end_ms = HALF_YEAR_MS - 500;
+        let mut next = ev("next half year");
+        next.start_ms = HALF_YEAR_MS + 1_000;
+        next.end_ms = HALF_YEAR_MS + 2_000;
+        h.upsert_event(&mut c, NOW, RecordId(1), early).unwrap();
+        h.upsert_event(&mut c, NOW, RecordId(2), late).unwrap();
+        h.upsert_event(&mut c, NOW, RecordId(3), next).unwrap();
+        h.upsert_task(&mut c, NOW, RecordId(10), task("buy milk"))
+            .unwrap();
+        h.set_name(&mut c, NOW, Person::A, "Ana".into());
+        h.set_name(&mut c, NOW, Person::B, "Bo".into());
+
+        let chunks = h.sync_chunks();
+        assert_eq!(chunks.len(), 3, "two event buckets plus the final chunk");
+        let ids = |chunk: &Household| -> Vec<RecordId> {
+            chunk.live_events().into_iter().map(|(id, _)| id).collect()
+        };
+        assert_eq!(ids(&chunks[0]), vec![RecordId(1), RecordId(2)]);
+        assert_eq!(ids(&chunks[1]), vec![RecordId(3)]);
+        assert!(chunks[0].live_tasks().is_empty());
+        assert!(chunks[1].live_tasks().is_empty());
+        assert!(chunks[2].live_events().is_empty());
+        assert_eq!(chunks[2].live_tasks().len(), 1);
+        assert_eq!(chunks[2].name(Person::A), "Ana");
+        assert_eq!(chunks[2].name(Person::B), "Bo");
+    }
+
+    #[test]
+    fn merging_sync_chunks_restores_the_household() {
+        const HALF_YEAR_MS: i64 = 183 * 24 * 60 * 60 * 1000;
+        let mut h = Household::default();
+        let mut c = clock(1);
+        for (index, bucket) in [0i64, 1, 3, 5].into_iter().enumerate() {
+            let mut d = ev(&format!("event {index}"));
+            d.start_ms = bucket * HALF_YEAR_MS + 100;
+            d.end_ms = d.start_ms + 1_000;
+            h.upsert_event(&mut c, NOW, RecordId(index as u64 + 1), d)
+                .unwrap();
+        }
+        let mut deleted = ev("deleted");
+        deleted.start_ms = 2 * HALF_YEAR_MS + 100;
+        deleted.end_ms = deleted.start_ms + 1_000;
+        h.upsert_event(&mut c, NOW, RecordId(9), deleted).unwrap();
+        h.delete_event(&mut c, NOW + 1, RecordId(9));
+        h.upsert_task(&mut c, NOW, RecordId(20), task("buy milk"))
+            .unwrap();
+        h.set_name(&mut c, NOW, Person::A, "Ana".into());
+        h.set_name(&mut c, NOW, Person::B, "Bo".into());
+
+        let chunks = h.sync_chunks();
+        assert_eq!(chunks.len(), 6, "five event buckets plus the final chunk");
+        let mut restored = Household::default();
+        for chunk in &chunks {
+            restored.merge(chunk);
+        }
+        assert_eq!(restored, h);
+
+        let empty = Household::default().sync_chunks();
+        assert_eq!(empty.len(), 1);
+        assert_eq!(empty[0], Household::default());
     }
 }

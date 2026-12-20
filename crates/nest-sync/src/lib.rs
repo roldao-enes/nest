@@ -4,15 +4,17 @@
 //! One exchange is one round trip over the shared pairing key, speaking Noise
 //! `Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s`: the pairing key is the pre-shared key, so a
 //! peer without it cannot even finish the handshake. Every message — both handshake
-//! messages and both transport messages — travels as one length-prefixed frame:
+//! messages and every transport message of the chunk streams — travels as one
+//! length-prefixed frame:
 //!
 //! ```text
 //! client                                    hub
 //! ------ version, handshake message 1 ---->   (the version byte rides in the clear,
 //!        <------ handshake message 2 -----     so the hub can drop foreign builds)
-//! ------ encrypted household as JSON ---->
-//!        <------ merged household, or -------- (the reply says which of the two it is)
-//!                the hub's refusal ------
+//! ------ state chunks, encrypted -------->   (each chunk is a household as JSON,
+//!        <------ merged chunks, or --------    split over fragments when too big for
+//!                the hub's refusal ------      one Noise message; each payload is
+//!                                              [kind][flags][fragment])
 //! ```
 //!
 //! The first byte of the first frame is [`PROTOCOL_VERSION`]; a frame may declare at most
@@ -41,10 +43,22 @@ const NOISE_HANDSHAKE: usize = 32 + NOISE_TAG;
 const MAX_STATE_BYTES: usize = NOISE_MAX_MESSAGE - NOISE_TAG;
 /// The Noise pattern both sides must agree on, with the pairing key as its pre-shared key.
 const PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
-/// The first byte of the hub's reply: what follows is the merged household.
+/// The only kind in a client's state stream.
+const KIND_STATE: u8 = 0;
+/// The first byte of the hub's reply: what follows is a merged household chunk.
 const REPLY_MERGED: u8 = 0;
 /// The first byte of the hub's reply: what follows is why the sync was refused.
 const REPLY_REFUSED: u8 = 1;
+/// Flags bit: this message is the last fragment of the current chunk.
+const FLAG_CHUNK_END: u8 = 0x01;
+/// Flags bit: this message is the last chunk of the stream.
+const FLAG_STREAM_END: u8 = 0x02;
+/// The flags bits this protocol defines; any other bit is a protocol violation.
+const KNOWN_FLAGS: u8 = FLAG_CHUNK_END | FLAG_STREAM_END;
+/// The two-byte `[kind][flags]` header that precedes every transport body.
+const HEADER_BYTES: usize = 2;
+/// The most chunk bytes one transport message can carry after its header.
+const MAX_FRAGMENT_BYTES: usize = MAX_STATE_BYTES - HEADER_BYTES;
 
 /// Everything that can go wrong during one sync exchange.
 #[derive(Debug)]
@@ -128,24 +142,11 @@ pub fn request(
         .map_err(map_snow)?;
     let mut transport = initiator.into_transport_mode().map_err(map_snow)?;
 
-    // Frame 3: our whole household, encrypted.
-    let state = serde_json::to_vec(mine)
-        .map_err(|e| SyncError::Protocol(format!("serialising the household: {e}")))?;
-    let state = transport_payload(&[], &state)?;
-    let mut message = vec![0u8; state.len() + NOISE_TAG];
-    let n = transport
-        .write_message(&state, &mut message)
-        .map_err(map_snow)?;
-    write_frame(&stream, &message[..n], deadline)?;
+    // Frames 3+: our household in chunks, each encrypted.
+    send_stream(&mut transport, &stream, KIND_STATE, mine, deadline)?;
 
-    // Frame 4: the merged household, or the refusal.
-    let reply = read_frame(&stream, deadline)?;
-    check_noise_len(reply.len())?;
-    let mut plain = vec![0u8; reply.len()];
-    let n = transport
-        .read_message(&reply, &mut plain)
-        .map_err(map_snow)?;
-    decode_reply(&plain[..n])
+    // Then the hub's merged reply stream, or its refusal.
+    receive_reply(&mut transport, &stream, deadline)
 }
 
 /// Hub side: accept one connection on `listener`, run the handshake against the pairing
@@ -189,34 +190,21 @@ pub fn serve_one(
     write_frame(&stream, &message[..n], deadline)?;
     let mut transport = responder.into_transport_mode().map_err(map_snow)?;
 
-    // Frame 3: the client's household. Only now, authenticated, does `handle` run.
-    let frame = read_frame(&stream, deadline)?;
-    check_noise_len(frame.len())?;
-    let mut plain = vec![0u8; frame.len()];
-    let n = transport
-        .read_message(&frame, &mut plain)
-        .map_err(map_snow)?;
-    let client_state: Household = serde_json::from_slice(&plain[..n]).map_err(|e| {
-        SyncError::Protocol(format!(
-            "the client's state is not valid household data: {e}"
-        ))
-    })?;
+    // Frame 3+: the client's household in chunks. Only after the whole stream has
+    // been authenticated, parsed and merged does `handle` run.
+    let client_state = receive_state(&mut transport, &stream, deadline)?;
 
-    // Frame 4: whatever the handler decided.
-    let reply = match handle(client_state) {
-        Ok(merged) => {
-            let json = serde_json::to_vec(&merged)
-                .map_err(|e| SyncError::Protocol(format!("serialising the reply: {e}")))?;
-            transport_payload(&[REPLY_MERGED], &json)?
+    // Reply: whatever the handler decided, or a single refusal message.
+    match handle(client_state) {
+        Ok(merged) => send_stream(&mut transport, &stream, REPLY_MERGED, &merged, deadline),
+        Err(reason) => {
+            let payload = transport_payload(
+                &[REPLY_REFUSED, FLAG_CHUNK_END | FLAG_STREAM_END],
+                reason.as_bytes(),
+            )?;
+            write_transport_message(&mut transport, &stream, &payload, deadline)
         }
-        Err(reason) => transport_payload(&[REPLY_REFUSED], reason.as_bytes())?,
-    };
-    let mut message = vec![0u8; reply.len() + NOISE_TAG];
-    let n = transport
-        .write_message(&reply, &mut message)
-        .map_err(map_snow)?;
-    write_frame(&stream, &message[..n], deadline)?;
-    Ok(())
+    }
 }
 
 /// A Noise builder with the pairing key as the pattern's pre-shared key.
@@ -227,19 +215,169 @@ fn noise_builder(key: &[u8; 32]) -> Result<snow::Builder<'_>, SyncError> {
     snow::Builder::new(pattern).psk(0, key).map_err(map_snow)
 }
 
-/// The hub's transport message: a tag byte, then the merged household or the refusal.
-fn decode_reply(plain: &[u8]) -> Result<Household, SyncError> {
-    let Some((tag, body)) = plain.split_first() else {
-        return Err(SyncError::Protocol("the reply is empty".into()));
+/// Encrypt `payload` into one Noise transport message and write it as one frame.
+fn write_transport_message(
+    transport: &mut snow::TransportState,
+    stream: &TcpStream,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<(), SyncError> {
+    let mut message = vec![0u8; payload.len() + NOISE_TAG];
+    let n = transport
+        .write_message(payload, &mut message)
+        .map_err(map_snow)?;
+    write_frame(stream, &message[..n], deadline)
+}
+
+/// Read one frame, decrypt it as a Noise transport message, and split its
+/// `[kind][flags][body]` header from the body.
+fn read_transport_message(
+    transport: &mut snow::TransportState,
+    stream: &TcpStream,
+    deadline: Instant,
+) -> Result<(u8, u8, Vec<u8>), SyncError> {
+    let frame = read_frame(stream, deadline)?;
+    check_noise_len(frame.len())?;
+    let mut plain = vec![0u8; frame.len()];
+    let n = transport
+        .read_message(&frame, &mut plain)
+        .map_err(map_snow)?;
+    let payload = &plain[..n];
+    let Some((kind, rest)) = payload.split_first() else {
+        return Err(SyncError::Protocol("the transport message is empty".into()));
     };
-    match *tag {
-        REPLY_MERGED => serde_json::from_slice(body).map_err(|e| {
-            SyncError::Protocol(format!("the hub's reply is not valid household data: {e}"))
-        }),
-        REPLY_REFUSED => Err(SyncError::Rejected(
-            String::from_utf8_lossy(body).into_owned(),
-        )),
-        other => Err(SyncError::Protocol(format!("unknown reply kind {other}"))),
+    let Some((flags, body)) = rest.split_first() else {
+        return Err(SyncError::Protocol(
+            "the transport message has no flags byte".into(),
+        ));
+    };
+    Ok((*kind, *flags, body.to_vec()))
+}
+
+/// Refuse any flags bit this protocol does not define.
+fn check_flags(flags: u8) -> Result<(), SyncError> {
+    if flags & !KNOWN_FLAGS != 0 {
+        return Err(SyncError::Protocol(format!(
+            "unknown transport flags {flags:#04x}"
+        )));
+    }
+    Ok(())
+}
+
+/// Serialize `household` into its sync chunks and send each as one or more
+/// `[kind][flags][fragment]` transport messages.
+fn send_stream(
+    transport: &mut snow::TransportState,
+    stream: &TcpStream,
+    kind: u8,
+    household: &Household,
+    deadline: Instant,
+) -> Result<(), SyncError> {
+    let chunks = household.sync_chunks();
+    let last_chunk = chunks.len().saturating_sub(1);
+    for (chunk_index, chunk) in chunks.iter().enumerate() {
+        let json = serde_json::to_vec(chunk)
+            .map_err(|e| SyncError::Protocol(format!("serialising a household chunk: {e}")))?;
+        let fragment_count = if json.is_empty() {
+            1
+        } else {
+            json.len().div_ceil(MAX_FRAGMENT_BYTES)
+        };
+        for fragment_index in 0..fragment_count {
+            let start = fragment_index * MAX_FRAGMENT_BYTES;
+            let end = json.len().min(start + MAX_FRAGMENT_BYTES);
+            let fragment = &json[start..end];
+            let mut flags = 0u8;
+            if fragment_index == fragment_count - 1 {
+                flags |= FLAG_CHUNK_END;
+            }
+            if chunk_index == last_chunk && fragment_index == fragment_count - 1 {
+                flags |= FLAG_STREAM_END;
+            }
+            let payload = transport_payload(&[kind, flags], fragment)?;
+            write_transport_message(transport, stream, &payload, deadline)?;
+        }
+    }
+    Ok(())
+}
+
+/// Append a fragment to `pending`, parse and merge the chunk when it completes,
+/// and report whether the stream ended. `label` names the data in errors.
+fn accumulate_chunk(
+    state: &mut Household,
+    pending: &mut Vec<u8>,
+    body: &[u8],
+    flags: u8,
+    label: &str,
+) -> Result<bool, SyncError> {
+    let chunk_end = flags & FLAG_CHUNK_END != 0;
+    let stream_end = flags & FLAG_STREAM_END != 0;
+    if stream_end && !chunk_end {
+        return Err(SyncError::Protocol(format!(
+            "the {label} stream ended mid-chunk"
+        )));
+    }
+    if body.len() > MAX_FRAME - pending.len() {
+        return Err(SyncError::Protocol(format!(
+            "a {label} chunk of {} bytes is above the {MAX_FRAME}-byte cap",
+            pending.len() + body.len()
+        )));
+    }
+    pending.extend_from_slice(body);
+    if chunk_end {
+        let chunk: Household = serde_json::from_slice(pending).map_err(|e| {
+            SyncError::Protocol(format!("the {label} is not valid household data: {e}"))
+        })?;
+        state.merge(&chunk);
+        pending.clear();
+    }
+    Ok(stream_end)
+}
+
+/// Receive the client's `KIND_STATE` stream until its final chunk and merge it.
+fn receive_state(
+    transport: &mut snow::TransportState,
+    stream: &TcpStream,
+    deadline: Instant,
+) -> Result<Household, SyncError> {
+    let mut state = Household::default();
+    let mut pending = Vec::new();
+    loop {
+        let (kind, flags, body) = read_transport_message(transport, stream, deadline)?;
+        if kind != KIND_STATE {
+            return Err(SyncError::Protocol(format!("unknown state kind {kind}")));
+        }
+        check_flags(flags)?;
+        if accumulate_chunk(&mut state, &mut pending, &body, flags, "client's state")? {
+            return Ok(state);
+        }
+    }
+}
+
+/// Receive the hub's reply stream: either merged chunks or a refusal.
+fn receive_reply(
+    transport: &mut snow::TransportState,
+    stream: &TcpStream,
+    deadline: Instant,
+) -> Result<Household, SyncError> {
+    let mut state = Household::default();
+    let mut pending = Vec::new();
+    loop {
+        let (kind, flags, body) = read_transport_message(transport, stream, deadline)?;
+        check_flags(flags)?;
+        match kind {
+            REPLY_MERGED => {
+                if accumulate_chunk(&mut state, &mut pending, &body, flags, "hub's reply")? {
+                    return Ok(state);
+                }
+            }
+            REPLY_REFUSED => {
+                return Err(SyncError::Rejected(
+                    String::from_utf8_lossy(&body).into_owned(),
+                ));
+            }
+            other => return Err(SyncError::Protocol(format!("unknown reply kind {other}"))),
+        }
     }
 }
 
@@ -342,7 +480,7 @@ fn frame_too_large(declared: u64) -> String {
 mod tests {
     use super::*;
     use nest_core::clock::{Clock, DeviceId};
-    use nest_core::model::{EventDraft, RecordId, TaskDraft};
+    use nest_core::model::{EventDraft, Person, RecordId, TaskDraft};
     use std::io::Write;
     use std::net::TcpStream;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -626,6 +764,157 @@ mod tests {
         assert!(
             served.is_ok(),
             "delivering a refusal is still a completed exchange: {served:?}"
+        );
+    }
+
+    #[test]
+    fn large_household_round_trips_in_chunks() {
+        const HALF_YEAR_MS: i64 = 183 * 24 * 60 * 60 * 1000;
+        const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let key = [42u8; 32];
+
+        let mut clock = Clock::new(DeviceId(1), None);
+        let mut mine = Household::default();
+        for i in 0..140i64 {
+            let start_ms = i * 8 * DAY_MS;
+            mine.upsert_event(
+                &mut clock,
+                1_000,
+                RecordId(i as u64 + 1),
+                EventDraft {
+                    title: format!("event {i}"),
+                    start_ms,
+                    end_ms: start_ms + 3_600_000,
+                    all_day: false,
+                    zone: "Europe/Lisbon".into(),
+                    notes: "n".repeat(600),
+                    location: String::new(),
+                    recurrence: None,
+                },
+            )
+            .unwrap();
+        }
+        mine.upsert_task(
+            &mut clock,
+            1_001,
+            RecordId(1),
+            TaskDraft {
+                title: "buy milk".into(),
+                notes: String::new(),
+                done: false,
+                due: None,
+                assignee: None,
+            },
+        )
+        .unwrap();
+        mine.set_name(&mut clock, 1_002, Person::A, "Ana".into());
+        mine.set_name(&mut clock, 1_003, Person::B, "Bo".into());
+
+        let encoded = serde_json::to_vec(&mine).unwrap();
+        assert!(
+            encoded.len() > MAX_STATE_BYTES,
+            "the household JSON ({} bytes) must exceed one Noise message ({MAX_STATE_BYTES} bytes)",
+            encoded.len()
+        );
+        assert!(
+            mine.sync_chunks().len() >= 4,
+            "events spanning over two years must produce several chunks"
+        );
+
+        let mut expected = mine.clone();
+        let mut hub_clock = Clock::new(DeviceId(2), None);
+        let extra_start = 12 * HALF_YEAR_MS;
+        expected
+            .upsert_event(
+                &mut hub_clock,
+                2_000,
+                RecordId(9_999),
+                EventDraft {
+                    title: "hub event".into(),
+                    start_ms: extra_start,
+                    end_ms: extra_start + 1_000,
+                    all_day: false,
+                    zone: "UTC".into(),
+                    notes: String::new(),
+                    location: String::new(),
+                    recurrence: None,
+                },
+            )
+            .unwrap();
+        assert_ne!(expected, mine);
+
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let reply = expected.clone();
+        let serve = thread::spawn(move || {
+            let mut handle = |theirs: Household| -> Result<Household, String> {
+                seen_tx
+                    .send(theirs)
+                    .expect("the test thread is waiting for the handler's view");
+                Ok(reply.clone())
+            };
+            serve_one(&listener, &key, Duration::from_secs(10), &mut handle)
+        });
+
+        let got = request(&addr, &key, &mine, Duration::from_secs(10)).unwrap();
+        assert_eq!(got, expected);
+        assert_eq!(seen_rx.recv().unwrap(), mine);
+        let served = serve.join().unwrap();
+        assert!(
+            served.is_ok(),
+            "the chunked exchange itself must succeed: {served:?}"
+        );
+    }
+
+    #[test]
+    fn oversized_single_chunk_is_fragmented_across_messages() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let key = [42u8; 32];
+
+        let mut clock = Clock::new(DeviceId(1), None);
+        let mut mine = Household::default();
+        mine.upsert_event(
+            &mut clock,
+            1_000,
+            RecordId(1),
+            EventDraft {
+                title: "huge notes".into(),
+                start_ms: 100,
+                end_ms: 200,
+                all_day: false,
+                zone: "UTC".into(),
+                notes: "x".repeat(MAX_STATE_BYTES + 1_000),
+                location: String::new(),
+                recurrence: None,
+            },
+        )
+        .unwrap();
+        let chunks = mine.sync_chunks();
+        assert!(
+            serde_json::to_vec(&chunks[0]).unwrap().len() > MAX_STATE_BYTES,
+            "the event chunk must need more than one Noise message"
+        );
+
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let serve = thread::spawn(move || {
+            let mut handle = |theirs: Household| -> Result<Household, String> {
+                seen_tx
+                    .send(theirs.clone())
+                    .expect("the test thread is waiting for the handler's view");
+                Ok(theirs)
+            };
+            serve_one(&listener, &key, Duration::from_secs(10), &mut handle)
+        });
+
+        let got = request(&addr, &key, &mine, Duration::from_secs(10)).unwrap();
+        assert_eq!(got, mine);
+        assert_eq!(seen_rx.recv().unwrap(), mine);
+        let served = serve.join().unwrap();
+        assert!(
+            served.is_ok(),
+            "the fragmented exchange itself must succeed: {served:?}"
         );
     }
 }
