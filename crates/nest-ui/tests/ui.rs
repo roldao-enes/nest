@@ -110,8 +110,20 @@ fn tasks_screen_exposes_accessible_row_actions() {
     ui.set_task_editor_title("Buy milk".into());
     ui.invoke_save_task();
     assert_eq!(ui.get_error_text().as_str(), "");
-    assert!(has_accessible_label(&ui, "Edit Buy milk"));
-    assert!(has_accessible_label(&ui, "Delete Buy milk"));
+    let id = ui
+        .get_task_rows()
+        .iter()
+        .find(|row| row.title.as_str() == "Buy milk")
+        .expect("saved task row")
+        .id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {id})")
+    ));
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Delete Buy milk (task {id})")
+    ));
 }
 
 #[test]
@@ -759,4 +771,69 @@ fn last_synced_time_updates_only_on_success() {
             .is_some()
     );
     serve.join().unwrap().unwrap();
+}
+
+#[test]
+fn repeated_rows_have_unique_accessible_actions_and_task_checkbox_works() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+
+    for _ in 0..2 {
+        ui.invoke_new_task();
+        ui.set_task_editor_title("Buy milk".into());
+        ui.invoke_save_task();
+        assert_eq!(ui.get_error_text().as_str(), "");
+    }
+    let task_ids: Vec<_> = ui.get_task_rows().iter().map(|row| row.id).collect();
+    assert_eq!(task_ids.len(), 2);
+    for id in &task_ids {
+        let label = format!("Complete Buy milk (task {id})");
+        let checkbox = ElementHandle::find_by_accessible_label(&ui, &label)
+            .next()
+            .unwrap_or_else(|| panic!("missing accessible label {label:?}"));
+        checkbox.invoke_accessible_default_action();
+        let row = ui
+            .get_task_rows()
+            .iter()
+            .find(|row| row.id == *id)
+            .expect("task row");
+        assert!(row.done, "accessible action did not complete task {id}");
+        assert!(has_accessible_label(
+            &ui,
+            &format!("Edit Buy milk (task {id})")
+        ));
+        assert!(has_accessible_label(
+            &ui,
+            &format!("Delete Buy milk (task {id})")
+        ));
+    }
+
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    ui.invoke_select_day("2027-05-10".into());
+    for _ in 0..2 {
+        ui.invoke_new_event();
+        ui.set_editor_title("Dentist".into());
+        ui.set_editor_start("2027-05-10 09:00".into());
+        ui.set_editor_end("2027-05-10 10:00".into());
+        ui.invoke_save_event();
+        assert_eq!(ui.get_error_text().as_str(), "");
+    }
+    let event_ids: Vec<_> = ui.get_day_events().iter().map(|row| row.id).collect();
+    assert_eq!(event_ids.len(), 2);
+    for id in event_ids {
+        assert!(has_accessible_label(
+            &ui,
+            &format!("Dentist, 09:00–10:00 (event {id})")
+        ));
+    }
 }

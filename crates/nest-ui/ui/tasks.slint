@@ -82,6 +82,7 @@ export component TasksScreen inherits Rectangle {
                     spacing: Theme.space-sm;
 
                     CheckBox {
+                        accessible-label: "Complete " + row.title + " (task " + row.id + ")";
                         checked: row.done;
                         width: 48px;
                         height: 48px;
@@ -114,14 +115,14 @@ export component TasksScreen inherits Rectangle {
 
                     Button {
                         text: "Edit";
-                        accessible-label: "Edit " + row.title;
+                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
                         width: 56px;
                         height: 48px;
                         clicked => { root.edit-task(row.id); }
                     }
                     Button {
                         text: "Delete";
-                        accessible-label: "Delete " + row.title;
+                        accessible-label: "Delete " + row.title + " (task " + row.id + ")";
                         width: 68px;
                         height: 48px;
                         clicked => { root.delete-task(row.id); }

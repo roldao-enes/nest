@@ -300,7 +300,7 @@ export component CalendarScreen inherits Rectangle {
 
                 TouchArea {
                     accessible-role: button;
-                    accessible-label: row.title + ", " + row.time;
+                    accessible-label: row.title + ", " + row.time + " (event " + row.id + ")";
                     clicked => { root.edit-event(row.id); }
                 }
             }
