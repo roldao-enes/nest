@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 nest-core = { path = "../nest-core" }
+serde_json = "1"
+snow = "0.10.3"
