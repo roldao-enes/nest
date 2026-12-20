@@ -3,37 +3,7 @@ import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
 import { CalendarScreen, DayCell, EventRow } from "calendar.slint";
 import { EventEditor } from "event_editor.slint";
 import { SettingsScreen } from "settings.slint";
-
-export struct TaskRow {
-    id: int,
-    title: string,
-    done: bool,
-    due: string,
-    assignee: string,
-}
-
-component PlaceholderTab inherits Rectangle {
-    in property <string> heading;
-    in property <string> hint;
-
-    VerticalBox {
-        alignment: center;
-        spacing: 8px;
-        padding: 24px;
-
-        Text {
-            text: root.heading;
-            font-size: 24px;
-            font-weight: 700;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: root.hint;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-    }
-}
+import { TaskEditor, TaskRow, TasksScreen } from "tasks.slint";
 
 export component MainWindow inherits Window {
     title: "Nest";
@@ -67,6 +37,14 @@ export component MainWindow inherits Window {
     in-out property <string> editor-location: "";
     in-out property <int> editor-recurrence: 0;
     in-out property <string> editor-recurrence-until: "";
+    in-out property <[TaskRow]> task-rows;
+    in-out property <bool> task-editor-open: false;
+    in-out property <int> task-editor-id: 0;
+    in-out property <string> task-editor-title: "";
+    in-out property <string> task-editor-notes: "";
+    in-out property <bool> task-editor-done: false;
+    in-out property <string> task-editor-due: "";
+    in-out property <int> task-editor-assignee: 0;
     property <int> current-tab: 0;
 
     callback save-settings();
@@ -77,6 +55,12 @@ export component MainWindow inherits Window {
     callback save-event();
     callback delete-event(int);
     callback cancel-edit();
+    callback new-task();
+    callback edit-task(int);
+    callback save-task();
+    callback delete-task(int);
+    callback toggle-task(int, bool);
+    callback cancel-task-edit();
 
     VerticalBox {
         spacing: 0px;
@@ -102,13 +86,17 @@ export component MainWindow inherits Window {
                 edit-event(id) => { root.edit-event(id); }
                 new-event => { root.new-event(); }
             }
-            if root.current-tab == 1 : PlaceholderTab {
+            if root.current-tab == 1 : TasksScreen {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height;
-                heading: "Tasks";
-                hint: "Shared to-do items will appear here.";
+                task-rows: root.task-rows;
+                error-text: root.error-text;
+                new-task => { root.new-task(); }
+                edit-task(id) => { root.edit-task(id); }
+                delete-task(id) => { root.delete-task(id); }
+                toggle-task(id, done) => { root.toggle-task(id, done); }
             }
             if root.current-tab == 2 : SettingsScreen {
                 x: 0;
@@ -177,5 +165,24 @@ export component MainWindow inherits Window {
         save-event => { root.save-event(); }
         delete-event(id) => { root.delete-event(id); }
         cancel-edit => { root.cancel-edit(); }
+    }
+
+    if root.task-editor-open : TaskEditor {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        task-editor-id <=> root.task-editor-id;
+        task-editor-title <=> root.task-editor-title;
+        task-editor-notes <=> root.task-editor-notes;
+        task-editor-done <=> root.task-editor-done;
+        task-editor-due <=> root.task-editor-due;
+        task-editor-assignee <=> root.task-editor-assignee;
+        name-a: root.name-a;
+        name-b: root.name-b;
+        error-text: root.error-text;
+        save-task => { root.save-task(); }
+        delete-task(id) => { root.delete-task(id); }
+        cancel-task-edit => { root.cancel-task-edit(); }
     }
 }

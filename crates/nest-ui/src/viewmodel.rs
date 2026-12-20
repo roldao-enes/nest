@@ -196,6 +196,15 @@ pub fn week_days(household: &Household, selected_day: (i32, u8, u8), zone: &str)
     cells
 }
 
+/// The draft of the live task with `id`, or `None` if it never existed or was deleted.
+pub fn find_live_task(household: &Household, id: RecordId) -> Option<nest_core::model::TaskDraft> {
+    household
+        .live_tasks()
+        .into_iter()
+        .find(|(task_id, _)| *task_id == id)
+        .map(|(_, draft)| draft)
+}
+
 /// The live tasks, undone ones first, for the tasks screen.
 ///
 /// Within each done/undone group rows are ordered by record id, so the order is deterministic.
@@ -523,5 +532,26 @@ mod tests {
         assert_eq!(rows[0].due.as_str(), "2027-05-10");
         assert_eq!(rows[1].assignee.as_str(), "");
         assert_eq!(rows[1].due.as_str(), "");
+    }
+
+    #[test]
+    fn find_live_task_returns_only_live_matching_tasks() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let mut assigned = task("live", false);
+        assigned.notes = "keep me".into();
+        household
+            .upsert_task(&mut clock, NOW, RecordId(1), assigned)
+            .unwrap();
+        household
+            .upsert_task(&mut clock, NOW, RecordId(2), task("deleted", false))
+            .unwrap();
+        household.delete_task(&mut clock, NOW + 1, RecordId(2));
+
+        let found = find_live_task(&household, RecordId(1)).expect("live task");
+        assert_eq!(found.title, "live");
+        assert_eq!(found.notes, "keep me");
+        assert!(find_live_task(&household, RecordId(2)).is_none());
+        assert!(find_live_task(&household, RecordId(99)).is_none());
     }
 }

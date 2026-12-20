@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use nest_core::Store;
 use nest_core::clock::Clock;
-use nest_core::model::{EventDraft, Person, RecordId};
+use nest_core::model::{EventDraft, Person, RecordId, TaskDraft};
 use nest_core::recurrence::{Frequency, Recurrence};
 use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
@@ -72,6 +72,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
     ui.set_selected_day(format!("{year:04}-{month:02}-{day:02}").into());
     ui.set_view_month(format!("{year:04}-{month:02}").into());
     refresh_calendar(&ui, &state);
+    refresh_tasks(&ui, &state);
 
     let weak = ui.as_weak();
     ui.on_save_settings({
@@ -80,7 +81,10 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move || {
             if let Some(ui) = weak.upgrade() {
                 match save_settings_from_ui(&ui, &state) {
-                    Ok(()) => ui.set_error_text("".into()),
+                    Ok(()) => {
+                        ui.set_error_text("".into());
+                        refresh_tasks(&ui, &state);
+                    }
                     Err(error) => ui.set_error_text(error.to_string().into()),
                 }
             }
@@ -279,6 +283,156 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_editor_open(false);
+            }
+        }
+    });
+
+    ui.on_new_task({
+        let weak = weak.clone();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_task_editor_id(0);
+            ui.set_task_editor_title("".into());
+            ui.set_task_editor_notes("".into());
+            ui.set_task_editor_done(false);
+            ui.set_task_editor_due("".into());
+            ui.set_task_editor_assignee(0);
+            ui.set_task_editor_open(true);
+            ui.set_error_text("".into());
+        }
+    });
+
+    ui.on_edit_task({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Ok(record_id) = u64::try_from(id) else {
+                ui.set_error_text("Task not found".into());
+                return;
+            };
+            let found = {
+                let state = state.borrow();
+                viewmodel::find_live_task(&state.household, RecordId(record_id))
+            };
+            let Some(draft) = found else {
+                ui.set_error_text("Task not found".into());
+                return;
+            };
+            let assignee = match draft.assignee {
+                None => 0,
+                Some(Person::A) => 1,
+                Some(Person::B) => 2,
+            };
+            ui.set_task_editor_id(id);
+            ui.set_task_editor_title(draft.title.into());
+            ui.set_task_editor_notes(draft.notes.into());
+            ui.set_task_editor_done(draft.done);
+            ui.set_task_editor_due(draft.due.unwrap_or_default().into());
+            ui.set_task_editor_assignee(assignee);
+            ui.set_task_editor_open(true);
+            ui.set_error_text("".into());
+        }
+    });
+
+    ui.on_save_task({
+        let weak = weak.clone();
+        let state = state.clone();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match save_task_from_ui(&ui, &state) {
+                Ok(saved_id) => {
+                    ui.set_error_text("".into());
+                    ui.set_task_editor_id(saved_id);
+                    ui.set_task_editor_open(false);
+                    refresh_tasks(&ui, &state);
+                }
+                Err(error) => ui.set_error_text(error.into()),
+            }
+        }
+    });
+
+    ui.on_delete_task({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let editor_id = ui.get_task_editor_id();
+            let Ok(record_id) = u64::try_from(id) else {
+                ui.set_error_text("Task not found".into());
+                return;
+            };
+            let result = {
+                let mut state = state.borrow_mut();
+                let AppState {
+                    store,
+                    household,
+                    clock,
+                    ..
+                } = &mut *state;
+                household.delete_task(clock, now_ms(), RecordId(record_id));
+                store.save_household(household).map_err(|e| e.to_string())
+            };
+            match result {
+                Ok(()) => {
+                    ui.set_error_text("".into());
+                    if editor_id == id {
+                        ui.set_task_editor_open(false);
+                        ui.set_task_editor_id(0);
+                    }
+                    refresh_tasks(&ui, &state);
+                }
+                Err(error) => ui.set_error_text(error.into()),
+            }
+        }
+    });
+
+    ui.on_toggle_task({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |id, done| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Ok(record_id) = u64::try_from(id) else {
+                ui.set_error_text("Task not found".into());
+                return;
+            };
+            let found = {
+                let state = state.borrow();
+                viewmodel::find_live_task(&state.household, RecordId(record_id))
+            };
+            let Some(mut draft) = found else {
+                ui.set_error_text("Task not found".into());
+                return;
+            };
+            draft.done = done;
+            let result = {
+                let mut state = state.borrow_mut();
+                let AppState {
+                    store,
+                    household,
+                    clock,
+                    ..
+                } = &mut *state;
+                match household.upsert_task(clock, now_ms(), RecordId(record_id), draft) {
+                    Ok(()) => store.save_household(household).map_err(|e| e.to_string()),
+                    Err(error) => Err(error.to_string()),
+                }
+            };
+            match result {
+                Ok(()) => {
+                    ui.set_error_text("".into());
+                    refresh_tasks(&ui, &state);
+                }
+                Err(error) => ui.set_error_text(error.into()),
+            }
+        }
+    });
+
+    ui.on_cancel_task_edit({
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_task_editor_open(false);
             }
         }
     });
@@ -590,6 +744,71 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
     };
     household
         .upsert_event(clock, now_ms, id, draft)
+        .map_err(|error| error.to_string())?;
+    store
+        .save_household(household)
+        .map_err(|error| error.to_string())?;
+    Ok(i32::try_from(id.0).unwrap_or(i32::MAX))
+}
+
+/// Recomputes the task list from the household.
+fn refresh_tasks(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
+    let rows = {
+        let state = state.borrow();
+        viewmodel::task_rows(&state.household)
+    };
+    ui.set_task_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+/// Reads the task editor fields from the UI, validates them and stores the task. Returns the
+/// saved record id.
+fn save_task_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<i32, String> {
+    let task_id = ui.get_task_editor_id();
+    let title = ui.get_task_editor_title().to_string();
+    let notes = ui.get_task_editor_notes().to_string();
+    let done = ui.get_task_editor_done();
+    let due_text = ui.get_task_editor_due().to_string();
+    let assignee_choice = ui.get_task_editor_assignee();
+
+    if title.trim().is_empty() {
+        return Err("Title is required".to_string());
+    }
+    let due = if due_text.trim().is_empty() {
+        None
+    } else {
+        let (year, month, day) = parse_iso_date(&due_text)
+            .ok_or_else(|| "Invalid due date; use YYYY-MM-DD".to_string())?;
+        Some(format!("{year:04}-{month:02}-{day:02}"))
+    };
+    let assignee = match assignee_choice {
+        0 => None,
+        1 => Some(Person::A),
+        2 => Some(Person::B),
+        _ => return Err("Invalid assignee".to_string()),
+    };
+    let draft = TaskDraft {
+        title,
+        notes,
+        done,
+        due,
+        assignee,
+    };
+
+    let now_ms = now_ms();
+    let mut state = state.borrow_mut();
+    let AppState {
+        store,
+        household,
+        clock,
+        ..
+    } = &mut *state;
+    let id = if task_id > 0 {
+        RecordId(task_id as u64)
+    } else {
+        household.next_record_id()
+    };
+    household
+        .upsert_task(clock, now_ms, id, draft)
         .map_err(|error| error.to_string())?;
     store
         .save_household(household)

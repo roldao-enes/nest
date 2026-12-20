@@ -2,6 +2,7 @@
 //! Headless UI tests: run the real windows against Slint's testing backend (no display needed).
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
 use nest_core::Store;
+use nest_core::model::Person;
 use slint::Model;
 
 fn ms(zone: &str, year: i16, month: i8, day: i8, hour: i8, minute: i8) -> i64 {
@@ -261,4 +262,111 @@ fn deleting_removes_it_from_the_day_list() {
     assert_eq!(month_cell_has_events(&ui, "2027-05-10"), Some(false));
     let household = Store::open(dir.path()).unwrap().load_household().unwrap();
     assert!(household.live_events().is_empty());
+}
+
+#[test]
+fn adding_a_task_lists_it() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.set_task_editor_due("2027-05-12".into());
+    ui.set_task_editor_assignee(1);
+    ui.set_task_editor_notes("2 litres".into());
+    ui.invoke_save_task();
+
+    assert_eq!(ui.get_error_text().as_str(), "");
+    let rows: Vec<_> = ui.get_task_rows().iter().collect();
+    let row = rows
+        .iter()
+        .find(|row| row.title.as_str() == "Buy milk")
+        .expect("saved task row");
+    assert_eq!(row.due.as_str(), "2027-05-12");
+    assert!(!row.done);
+
+    let household = Store::open(dir.path()).unwrap().load_household().unwrap();
+    let live = household.live_tasks();
+    assert_eq!(live.len(), 1);
+    let draft = &live[0].1;
+    assert_eq!(draft.title, "Buy milk");
+    assert_eq!(draft.notes, "2 litres");
+    assert!(!draft.done);
+    assert_eq!(draft.due.as_deref(), Some("2027-05-12"));
+    assert_eq!(draft.assignee, Some(Person::A));
+}
+
+#[test]
+fn checking_a_task_marks_it_done_and_sorts_it_last() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    for title in ["First", "Second"] {
+        ui.invoke_new_task();
+        ui.set_task_editor_title(title.into());
+        ui.invoke_save_task();
+        assert_eq!(ui.get_error_text().as_str(), "");
+    }
+    let task_id = |title: &str| {
+        ui.get_task_rows()
+            .iter()
+            .find(|row| row.title.as_str() == title)
+            .map(|row| row.id)
+            .expect("task row")
+    };
+    let first_id = task_id("First");
+    let second_id = task_id("Second");
+
+    ui.invoke_toggle_task(first_id, true);
+    assert_eq!(ui.get_error_text().as_str(), "");
+    let rows: Vec<_> = ui.get_task_rows().iter().collect();
+    let titles: Vec<_> = rows.iter().map(|row| row.title.to_string()).collect();
+    assert_eq!(titles, vec!["Second".to_string(), "First".to_string()]);
+    assert!(!rows[0].done);
+    assert!(rows[1].done);
+
+    let household = Store::open(dir.path()).unwrap().load_household().unwrap();
+    let drafts: std::collections::HashMap<_, _> = household
+        .live_tasks()
+        .into_iter()
+        .map(|(id, draft)| (id.0, draft))
+        .collect();
+    let first = u64::try_from(first_id).unwrap();
+    let second = u64::try_from(second_id).unwrap();
+    assert!(drafts[&first].done);
+    assert!(!drafts[&second].done);
+}
+
+#[test]
+fn assignee_name_comes_from_the_household_names() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_name_a("Ana".into());
+    ui.set_name_b("Bo".into());
+    ui.invoke_save_settings();
+    assert_eq!(ui.get_error_text().as_str(), "");
+
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Take out bins".into());
+    ui.set_task_editor_assignee(2);
+    ui.invoke_save_task();
+    assert_eq!(ui.get_error_text().as_str(), "");
+
+    let rows: Vec<_> = ui.get_task_rows().iter().collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].assignee.as_str(), "Bo");
+    let id = rows[0].id;
+
+    let household = Store::open(dir.path()).unwrap().load_household().unwrap();
+    let live = household.live_tasks();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].1.assignee, Some(Person::B));
+
+    ui.invoke_edit_task(id);
+    assert_eq!(ui.get_task_editor_assignee(), 2);
+    assert_eq!(ui.get_task_editor_title().as_str(), "Take out bins");
 }

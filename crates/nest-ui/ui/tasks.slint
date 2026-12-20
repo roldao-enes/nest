@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+
+export struct TaskRow {
+    id: int,
+    title: string,
+    done: bool,
+    due: string,
+    assignee: string,
+}
+
+// Shared task list: done checkbox, due date, assignee name, edit and delete.
+export component TasksScreen inherits Rectangle {
+    in property <[TaskRow]> task-rows;
+    in property <string> error-text: "";
+
+    callback new-task();
+    callback edit-task(int);
+    callback delete-task(int);
+    callback toggle-task(int, bool);
+
+    background: #fafafa;
+
+    ScrollView {
+        VerticalBox {
+            padding: 12px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                text: "Tasks";
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            Button {
+                text: "Add task";
+                primary: true;
+                height: 48px;
+                clicked => { root.new-task(); }
+            }
+
+            if root.error-text != "" : Text {
+                text: root.error-text;
+                color: #c62828;
+                wrap: word-wrap;
+            }
+
+            if root.task-rows.length == 0 : Text {
+                text: "No tasks yet.";
+                font-size: 14px;
+                color: #666666;
+            }
+
+            for row in root.task-rows : Rectangle {
+                height: 56px;
+                background: #ffffff;
+                border-radius: 6px;
+
+                HorizontalBox {
+                    padding: 4px;
+                    spacing: 4px;
+
+                    CheckBox {
+                        checked: row.done;
+                        width: 48px;
+                        height: 48px;
+                        toggled => { root.toggle-task(row.id, !row.done); }
+                    }
+
+                    VerticalBox {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: row.title;
+                            font-size: 15px;
+                            font-weight: 600;
+                            overflow: elide;
+                            color: row.done ? #888888 : #1a1a1a;
+                        }
+                        Text {
+                            visible: row.due != "" || row.assignee != "";
+                            text: row.due != "" && row.assignee != ""
+                                ? row.due + " · " + row.assignee
+                                : (row.due != "" ? row.due : row.assignee);
+                            font-size: 13px;
+                            color: #555555;
+                            overflow: elide;
+                        }
+                    }
+
+                    Button {
+                        text: "Edit";
+                        width: 56px;
+                        height: 48px;
+                        clicked => { root.edit-task(row.id); }
+                    }
+                    Button {
+                        text: "Delete";
+                        width: 68px;
+                        height: 48px;
+                        clicked => { root.delete-task(row.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Full-screen form for creating and editing one task.
+export component TaskEditor inherits Rectangle {
+    in-out property <int> task-editor-id: 0;
+    in-out property <string> task-editor-title: "";
+    in-out property <string> task-editor-notes: "";
+    in-out property <bool> task-editor-done: false;
+    in-out property <string> task-editor-due: "";
+    in-out property <int> task-editor-assignee: 0;
+    in property <string> name-a: "";
+    in property <string> name-b: "";
+    in property <string> error-text: "";
+
+    callback save-task();
+    callback delete-task(int);
+    callback cancel-task-edit();
+
+    background: #fafafa;
+
+    ScrollView {
+        VerticalBox {
+            padding: 16px;
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                text: root.task-editor-id > 0 ? "Edit task" : "New task";
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "Title";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.task-editor-title;
+                placeholder-text: "Title";
+                height: 48px;
+            }
+
+            Text {
+                text: "Notes";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.task-editor-notes;
+                placeholder-text: "Notes";
+                height: 48px;
+            }
+
+            Text {
+                text: "Due date (YYYY-MM-DD, optional)";
+                font-size: 14px;
+            }
+            LineEdit {
+                text <=> root.task-editor-due;
+                placeholder-text: "YYYY-MM-DD";
+                height: 48px;
+            }
+
+            CheckBox {
+                text: "Done";
+                checked <=> root.task-editor-done;
+                height: 48px;
+            }
+
+            Text {
+                text: "Assignee";
+                font-size: 14px;
+            }
+            ComboBox {
+                model: [
+                    "Unassigned",
+                    root.name-a != "" ? root.name-a : "Person A",
+                    root.name-b != "" ? root.name-b : "Person B",
+                ];
+                current-index <=> root.task-editor-assignee;
+                height: 48px;
+            }
+
+            if root.error-text != "" : Text {
+                text: root.error-text;
+                color: #c62828;
+                wrap: word-wrap;
+            }
+
+            HorizontalBox {
+                height: 48px;
+                spacing: 8px;
+
+                Button {
+                    text: "Cancel";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.cancel-task-edit(); }
+                }
+                if root.task-editor-id > 0 : Button {
+                    text: "Delete";
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.delete-task(root.task-editor-id); }
+                }
+                Button {
+                    text: "Save";
+                    primary: true;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.save-task(); }
+                }
+            }
+        }
+    }
+}
