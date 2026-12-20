@@ -3224,8 +3224,10 @@ dependencies = [
 name = "nest-hub"
 version = "0.2.0"
 dependencies = [
+ "getrandom 0.3.4",
  "nest-core",
  "nest-sync",
+ "tempfile",
 ]
 
 [[package]]

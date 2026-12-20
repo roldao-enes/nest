@@ -1,0 +1,23 @@
+[Unit]
+Description=Nest household sync hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nest
+Group=nest
+ExecStart=/usr/local/bin/nest-hub --listen 0.0.0.0:7878 --data-dir /var/lib/nest-hub --key-file /etc/nest-hub.key
+Restart=on-failure
+RestartSec=5
+
+# The hub only needs its data directory and its key file.
+StateDirectory=nest-hub
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nest-hub
+
+[Install]
+WantedBy=multi-user.target

@@ -11,5 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+getrandom = "0.3"
 nest-core = { path = "../nest-core" }
 nest-sync = { path = "../nest-sync" }
+
+[dev-dependencies]
+tempfile = "3"
