@@ -208,7 +208,11 @@ fn overview_screen_and_navigation() {
         .expect("settings tab");
     settings_tab.invoke_accessible_default_action();
     assert_eq!(ui.get_current_tab(), 3);
-    for label in ["This device belongs to person B", "Connect to home hub", "Save"] {
+    for label in [
+        "This device belongs to person B",
+        "Connect to home hub",
+        "Save",
+    ] {
         assert!(has_accessible_label(&ui, label), "missing {label:?}");
     }
 
@@ -602,12 +606,10 @@ fn settings_and_task_actions_are_clear() {
         &ui,
         &format!("Delete Buy milk (task {task_id})")
     ));
-    let row = ElementHandle::find_by_accessible_label(
-        &ui,
-        &format!("Edit Buy milk (task {task_id})"),
-    )
-    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
-    .expect("task row action");
+    let row =
+        ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {task_id})"))
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+            .expect("task row action");
     row.invoke_accessible_default_action();
     assert!(ui.get_task_editor_open());
     assert!(has_accessible_label(&ui, "Delete task"));
@@ -726,12 +728,9 @@ fn tasks_screen_exposes_accessible_row_actions() {
         &ui,
         &format!("Delete Buy milk (task {id})")
     ));
-    let row = ElementHandle::find_by_accessible_label(
-        &ui,
-        &format!("Edit Buy milk (task {id})"),
-    )
-    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
-    .expect("task row action");
+    let row = ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {id})"))
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("task row action");
     row.invoke_accessible_default_action();
     assert!(ui.get_task_editor_open());
     assert!(has_accessible_label(&ui, "Delete task"));
@@ -1475,12 +1474,10 @@ fn repeated_rows_have_unique_accessible_actions_and_task_checkbox_works() {
         ));
     }
     let first = task_ids[0];
-    let row = ElementHandle::find_by_accessible_label(
-        &ui,
-        &format!("Edit Buy milk (task {first})"),
-    )
-    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
-    .expect("task row action");
+    let row =
+        ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {first})"))
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+            .expect("task row action");
     row.invoke_accessible_default_action();
     assert!(ui.get_task_editor_open());
     assert!(has_accessible_label(&ui, "Delete task"));
@@ -1572,7 +1569,6 @@ fn calendar_controls_meet_touch_target() {
         size.height
     );
 }
-
 
 #[test]
 fn cancelling_editors_and_switching_tabs_clear_stale_errors() {
@@ -1694,8 +1690,15 @@ fn task_row_opens_editor_and_delete_lives_in_editor() {
     let row = ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {id})"))
         .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
         .expect("task row action");
-    assert!(row.size().width >= 200.0, "task row target is only {}", row.size().width);
-    assert!(!has_accessible_label(&ui, &format!("Delete Buy milk (task {id})")));
+    assert!(
+        row.size().width >= 200.0,
+        "task row target is only {}",
+        row.size().width
+    );
+    assert!(!has_accessible_label(
+        &ui,
+        &format!("Delete Buy milk (task {id})")
+    ));
     row.invoke_accessible_default_action();
     assert!(ui.get_task_editor_open());
     assert!(has_accessible_label(&ui, "Delete task"));
@@ -1720,7 +1723,12 @@ fn calendar_add_event_stays_visible_at_minimum_height() {
     let pos = add.absolute_position();
     let size = add.size();
     let tab_bar_top = 480.0 - 56.0;
-    assert!(pos.y + size.height <= tab_bar_top, "Add event bottom {} overlaps tab bar at {}", pos.y + size.height, tab_bar_top);
+    assert!(
+        pos.y + size.height <= tab_bar_top,
+        "Add event bottom {} overlaps tab bar at {}",
+        pos.y + size.height,
+        tab_bar_top
+    );
 }
 
 #[test]

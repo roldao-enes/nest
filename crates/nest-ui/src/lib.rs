@@ -1212,12 +1212,30 @@ mod tests {
         assert_eq!(last_sync_short(Some(1_000_000), 1_000_000), "just now");
         assert_eq!(last_sync_short(Some(1_000_000), 1_059_000), "just now");
         assert_eq!(last_sync_short(Some(1_000_000), 1_060_000), "1 min ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 119_000), "1 min ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 120_000), "2 min ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 3_600_000), "1 h ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 7_200_000), "2 h ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 86_400_000), "1 d ago");
-        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 172_800_000), "2 d ago");
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 119_000),
+            "1 min ago"
+        );
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 120_000),
+            "2 min ago"
+        );
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 3_600_000),
+            "1 h ago"
+        );
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 7_200_000),
+            "2 h ago"
+        );
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 86_400_000),
+            "1 d ago"
+        );
+        assert_eq!(
+            last_sync_short(Some(1_000_000), 1_000_000 + 172_800_000),
+            "2 d ago"
+        );
     }
 
     #[test]
