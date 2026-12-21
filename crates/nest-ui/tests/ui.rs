@@ -208,7 +208,7 @@ fn overview_screen_and_navigation() {
         .expect("settings tab");
     settings_tab.invoke_accessible_default_action();
     assert_eq!(ui.get_current_tab(), 3);
-    for label in ["I am person B", "Connect to home hub", "Save"] {
+    for label in ["This device belongs to person B", "Connect to home hub", "Save"] {
         assert!(has_accessible_label(&ui, label), "missing {label:?}");
     }
 
@@ -751,7 +751,7 @@ fn settings_screen_exposes_accessible_controls() {
 
     for label in [
         "Settings",
-        "I am person B",
+        "This device belongs to person B",
         "Save",
         "Not synced",
         "Hostname or IP and port, e.g. 192.168.1.10:7777",
@@ -1747,4 +1747,17 @@ fn settings_collapses_configured_connection() {
     edit.invoke_accessible_default_action();
     assert!(has_accessible_label(&ui, "Hub address"));
     assert!(has_accessible_label(&ui, "Pairing key"));
+}
+
+#[test]
+fn settings_identity_copy_uses_person_b_name() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.set_name_b("Bo".into());
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+    assert!(has_accessible_label(&ui, "This device belongs to Bo"));
 }

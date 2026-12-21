@@ -997,6 +997,7 @@ fn refresh_overview(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         .map(|day| OverviewDayData {
             date: day.date.into(),
             label: day.label.into(),
+            is_today: day.is_today,
             events: slint::ModelRc::new(slint::VecModel::from(day.events)),
         })
         .collect();

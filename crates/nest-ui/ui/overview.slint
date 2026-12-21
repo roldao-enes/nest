@@ -58,6 +58,9 @@ export component OverviewScreen inherits Rectangle {
 
                 SectionTitle {
                     text: day.label;
+                    font-size: day.is-today ? Theme.emphasis-size : Theme.section-size;
+                    font-weight: day.is-today ? 700 : 600;
+                    color: day.is-today ? Theme.accent : Theme.text;
                 }
 
                 for event in day.events : Rectangle {

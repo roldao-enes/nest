@@ -35,7 +35,9 @@ export component SettingsScreen inherits Rectangle {
                 }
 
                 CheckBox {
-                    text: "I am person B";
+                    text: root.name-b != ""
+                        ? "This device belongs to " + root.name-b
+                        : "This device belongs to person B";
                     checked <=> root.me-is-b;
                     height: 48px;
                 }
@@ -151,6 +153,7 @@ export component SettingsScreen inherits Rectangle {
                         LineEdit {
                             text <=> root.key-hex;
                             placeholder-text: "64 hex characters";
+                            input-type: InputType.password;
                             height: 48px;
                             horizontal-stretch: 1;
                         }

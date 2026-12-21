@@ -259,6 +259,7 @@ pub fn overview_tasks(household: &Household, _zone: &str) -> Vec<TaskRow> {
 pub struct OverviewDayData {
     pub date: String,
     pub label: String,
+    pub is_today: bool,
     pub events: Vec<EventRow>,
 }
 
@@ -328,6 +329,7 @@ pub fn overview_days(
         days.push(OverviewDayData {
             date: iso_date(date),
             label: overview_day_label(date, index),
+            is_today: index == 0,
             events,
         });
         if index < 6 {
@@ -773,6 +775,14 @@ mod tests {
         assert!(days[1].events.is_empty());
         assert_eq!(days[6].events.len(), 1);
         assert_eq!(days[6].events[0].title.as_str(), "Last");
+    }
+
+    #[test]
+    fn overview_days_marks_only_first_day_as_today() {
+        let household = Household::default();
+        let days = overview_days(&household, (2027, 5, 10), "UTC");
+        assert!(days[0].is_today);
+        assert!(days[1..].iter().all(|day| !day.is_today));
     }
 
     #[test]
