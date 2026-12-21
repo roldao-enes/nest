@@ -54,7 +54,7 @@ impl ReminderScheduler for PlatformScheduler {
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 pub struct AndroidScheduler {
-    bridge: jni::refs::GlobalRef,
+    bridge: jni::refs::Global<jni::objects::JClass<'static>>,
 }
 
 #[cfg(target_os = "android")]
@@ -71,8 +71,8 @@ impl AndroidScheduler {
                 let loader = env
                     .call_method(
                         activity.as_ref(),
-                        "getClassLoader",
-                        "()Ljava/lang/ClassLoader;",
+                        jni::jni_str!("getClassLoader"),
+                        jni::jni_sig!("()Ljava/lang/ClassLoader;"),
                         &[],
                     )?
                     .l()?;
@@ -81,8 +81,8 @@ impl AndroidScheduler {
                 let class = env
                     .call_method(
                         &loader,
-                        "loadClass",
-                        "(Ljava/lang/String;)Ljava/lang/Class;",
+                        jni::jni_str!("loadClass"),
+                        jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
                         &[jni::objects::JValue::Object(&class_name)],
                     )?
                     .l()?;
@@ -110,8 +110,13 @@ impl AndroidScheduler {
 impl ReminderScheduler for AndroidScheduler {
     fn request_permission(&mut self) -> ReminderStatus {
         let result = self.call(|env, class| {
-            env.call_static_method(class, "permissionStatus", "()I", &[])?
-                .i()
+            env.call_static_method(
+                class,
+                jni::jni_str!("permissionStatus"),
+                jni::jni_sig!("()I"),
+                &[],
+            )?
+            .i()
         });
         match result {
             Ok(0) => ReminderStatus::Ready,
@@ -122,7 +127,7 @@ impl ReminderScheduler for AndroidScheduler {
 
     fn cancel_all(&mut self) -> Result<(), ReminderError> {
         self.call(|env, class| {
-            env.call_static_method(class, "cancelAll", "()V", &[])?;
+            env.call_static_method(class, jni::jni_str!("cancelAll"), jni::jni_sig!("()V"), &[])?;
             Ok(())
         })
         .map_err(|error| ReminderError::Native(error.to_string()))
@@ -136,8 +141,8 @@ impl ReminderScheduler for AndroidScheduler {
             let title = title.into();
             env.call_static_method(
                 class,
-                "schedule",
-                "(Ljava/lang/String;JLjava/lang/String;)V",
+                jni::jni_str!("schedule"),
+                jni::jni_sig!("(Ljava/lang/String;JLjava/lang/String;)V"),
                 &[
                     jni::objects::JValue::Object(&id),
                     jni::objects::JValue::Long(request.trigger_ms),
