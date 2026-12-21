@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Remove INTERNET if the app never uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="Nest" android:hasCode="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:icon="@mipmap/ic_launcher" android:label="Nest" android:hasCode="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name="android.app.NativeActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
