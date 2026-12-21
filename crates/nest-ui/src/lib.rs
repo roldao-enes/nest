@@ -42,6 +42,9 @@ struct AppState {
     household: nest_core::Household,
     settings: nest_core::Settings,
     clock: Clock,
+    event_handles: Vec<RecordId>,
+    task_handles: Vec<RecordId>,
+    editing_event_times: Option<(i64, i64)>,
 }
 
 /// The worker thread's hand-off to the UI thread: whether a sync is running and its finished
@@ -49,7 +52,8 @@ struct AppState {
 #[derive(Default)]
 struct SyncShared {
     in_flight: bool,
-    pending: Option<Result<nest_core::Household, sync_client::SyncFailure>>,
+    pending: Option<(u64, Result<nest_core::Household, sync_client::SyncFailure>)>,
+    generation: u64,
 }
 
 /// Builds the window on any [`Store`]: the one place UI and logic are wired together.
@@ -63,6 +67,9 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         household,
         settings,
         clock,
+        event_handles: Vec::new(),
+        task_handles: Vec::new(),
+        editing_event_times: None,
     }));
     let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
 
@@ -79,6 +86,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         ));
         ui.set_last_sync_text(last_sync_text(state.settings.last_sync_ms).into());
         ui.set_last_sync_short(last_sync_short(state.settings.last_sync_ms, now_ms()).into());
+        ui.set_sync_status(sync_client::SyncFailure::NotPaired.to_string().into());
         ui.set_error_text("".into());
     }
 
@@ -166,6 +174,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
 
     ui.on_new_event({
         let weak = weak.clone();
+        let state = state.clone();
         move || {
             let Some(ui) = weak.upgrade() else { return };
             let zone = ui.get_zone().to_string();
@@ -178,6 +187,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 }
             };
             ui.set_editor_id(0);
+            state.borrow_mut().editing_event_times = None;
             ui.set_editor_title("".into());
             ui.set_editor_start(format!("{date} 09:00").into());
             ui.set_editor_end(format!("{date} 10:00").into());
@@ -201,7 +211,11 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 ui.set_error_text(format!("Unknown time zone: {zone_name}").into());
                 return;
             };
-            let Ok(record_id) = u64::try_from(id) else {
+            let record_id = {
+                let state = state.borrow();
+                handle_index(id).and_then(|index| state.event_handles.get(index).copied())
+            };
+            let Some(record_id) = record_id else {
                 ui.set_error_text("Event not found".into());
                 return;
             };
@@ -211,7 +225,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     .household
                     .live_events()
                     .into_iter()
-                    .find(|(rid, _)| rid.0 == record_id)
+                    .find(|(rid, _)| *rid == record_id)
             };
             let Some((_, draft)) = found else {
                 ui.set_error_text("Event not found".into());
@@ -239,6 +253,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 .and_then(|ms| format_local_date(ms, &tz))
                 .unwrap_or_default();
             ui.set_editor_id(id);
+            state.borrow_mut().editing_event_times = Some((draft.start_ms, draft.end_ms));
             ui.set_editor_title(draft.title.into());
             ui.set_editor_start(start.into());
             ui.set_editor_end(end.into());
@@ -262,6 +277,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     ui.set_error_text("".into());
                     ui.set_editor_id(saved_id);
                     ui.set_editor_open(false);
+                    state.borrow_mut().editing_event_times = None;
                     refresh_calendar(&ui, &state);
                     refresh_overview(&ui, &state);
                 }
@@ -276,11 +292,13 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move |id| {
             let Some(ui) = weak.upgrade() else { return };
             let editor_id = ui.get_editor_id();
-            let Ok(record_id) = u64::try_from(id) else {
+            let Some(record_id) =
+                handle_index(id).and_then(|index| state.borrow().event_handles.get(index).copied())
+            else {
                 ui.set_error_text("Event not found".into());
                 return;
             };
-            let result = {
+            let result = (|| -> Result<(), String> {
                 let mut state = state.borrow_mut();
                 let AppState {
                     store,
@@ -288,9 +306,16 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     clock,
                     ..
                 } = &mut *state;
-                household.delete_event(clock, now_ms(), RecordId(record_id));
-                store.save_household(household).map_err(|e| e.to_string())
-            };
+                let mut next_household = household.clone();
+                let mut next_clock = clock.clone();
+                next_household.delete_event(&mut next_clock, now_ms(), record_id);
+                store
+                    .save_household(&next_household)
+                    .map_err(|e| e.to_string())?;
+                *household = next_household;
+                *clock = next_clock;
+                Ok(())
+            })();
             match result {
                 Ok(()) => {
                     ui.set_error_text("".into());
@@ -308,9 +333,11 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
 
     ui.on_cancel_edit({
         let weak = weak.clone();
+        let state = state.clone();
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_editor_open(false);
+                state.borrow_mut().editing_event_times = None;
                 ui.set_error_text("".into());
             }
         }
@@ -336,13 +363,15 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         let state = state.clone();
         move |id| {
             let Some(ui) = weak.upgrade() else { return };
-            let Ok(record_id) = u64::try_from(id) else {
+            let Some(record_id) =
+                handle_index(id).and_then(|index| state.borrow().task_handles.get(index).copied())
+            else {
                 ui.set_error_text("Task not found".into());
                 return;
             };
             let found = {
                 let state = state.borrow();
-                viewmodel::find_live_task(&state.household, RecordId(record_id))
+                viewmodel::find_live_task(&state.household, record_id)
             };
             let Some(draft) = found else {
                 ui.set_error_text("Task not found".into());
@@ -388,11 +417,13 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move |id| {
             let Some(ui) = weak.upgrade() else { return };
             let editor_id = ui.get_task_editor_id();
-            let Ok(record_id) = u64::try_from(id) else {
+            let Some(record_id) =
+                handle_index(id).and_then(|index| state.borrow().task_handles.get(index).copied())
+            else {
                 ui.set_error_text("Task not found".into());
                 return;
             };
-            let result = {
+            let result = (|| -> Result<(), String> {
                 let mut state = state.borrow_mut();
                 let AppState {
                     store,
@@ -400,9 +431,16 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     clock,
                     ..
                 } = &mut *state;
-                household.delete_task(clock, now_ms(), RecordId(record_id));
-                store.save_household(household).map_err(|e| e.to_string())
-            };
+                let mut next_household = household.clone();
+                let mut next_clock = clock.clone();
+                next_household.delete_task(&mut next_clock, now_ms(), record_id);
+                store
+                    .save_household(&next_household)
+                    .map_err(|e| e.to_string())?;
+                *household = next_household;
+                *clock = next_clock;
+                Ok(())
+            })();
             match result {
                 Ok(()) => {
                     ui.set_error_text("".into());
@@ -423,20 +461,22 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         let state = state.clone();
         move |id, done| {
             let Some(ui) = weak.upgrade() else { return };
-            let Ok(record_id) = u64::try_from(id) else {
+            let Some(record_id) =
+                handle_index(id).and_then(|index| state.borrow().task_handles.get(index).copied())
+            else {
                 ui.set_error_text("Task not found".into());
                 return;
             };
             let found = {
                 let state = state.borrow();
-                viewmodel::find_live_task(&state.household, RecordId(record_id))
+                viewmodel::find_live_task(&state.household, record_id)
             };
             let Some(mut draft) = found else {
                 ui.set_error_text("Task not found".into());
                 return;
             };
             draft.done = done;
-            let result = {
+            let result = (|| -> Result<(), String> {
                 let mut state = state.borrow_mut();
                 let AppState {
                     store,
@@ -444,11 +484,20 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     clock,
                     ..
                 } = &mut *state;
-                match household.upsert_task(clock, now_ms(), RecordId(record_id), draft) {
-                    Ok(()) => store.save_household(household).map_err(|e| e.to_string()),
+                let mut next_household = household.clone();
+                let mut next_clock = clock.clone();
+                match next_household.upsert_task(&mut next_clock, now_ms(), record_id, draft) {
+                    Ok(()) => {
+                        store
+                            .save_household(&next_household)
+                            .map_err(|e| e.to_string())?;
+                        *household = next_household;
+                        *clock = next_clock;
+                        Ok(())
+                    }
                     Err(error) => Err(error.to_string()),
                 }
-            };
+            })();
             match result {
                 Ok(()) => {
                     ui.set_error_text("".into());
@@ -491,7 +540,19 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 let mut shared = lock_sync(&shared);
                 shared.pending.take()
             };
-            if let Some(result) = pending {
+            if let Some((generation, result)) = pending {
+                let current = {
+                    let mut shared = lock_sync(&shared);
+                    if shared.generation == generation {
+                        shared.in_flight = false;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !current {
+                    return;
+                }
                 apply_sync_result(&ui, &state, result);
             }
         }
@@ -560,7 +621,7 @@ fn start_sync(ui: &MainWindow, state: &Rc<RefCell<AppState>>, shared: &Arc<Mutex
         (state.household.clone(), state.settings.clone())
     };
 
-    let paired = {
+    let (paired, generation) = {
         let mut shared = lock_sync(shared);
         if shared.in_flight {
             return;
@@ -568,8 +629,9 @@ fn start_sync(ui: &MainWindow, state: &Rc<RefCell<AppState>>, shared: &Arc<Mutex
         let paired = !settings.hub_addr.trim().is_empty() && !settings.key_hex.trim().is_empty();
         if paired {
             shared.in_flight = true;
+            shared.generation = shared.generation.wrapping_add(1);
         }
-        paired
+        (paired, shared.generation)
     };
     if !paired {
         ui.set_sync_status(sync_client::SyncFailure::NotPaired.to_string().into());
@@ -587,8 +649,7 @@ fn start_sync(ui: &MainWindow, state: &Rc<RefCell<AppState>>, shared: &Arc<Mutex
         let result = sync_client::fetch(&household, &settings, now, sync_client::SYNC_TIMEOUT);
         {
             let mut shared = lock_sync(&shared);
-            shared.pending = Some(result);
-            shared.in_flight = false;
+            shared.pending = Some((generation, result));
         }
         // In headless tests there is no event loop provider; the result stays pending until
         // the test pumps it explicitly.
@@ -623,6 +684,7 @@ fn apply_sync_result(
             household,
             settings,
             clock,
+            ..
         } = &mut *state;
         merge_and_save(store, household, settings, clock, &merged, now)
     };
@@ -662,15 +724,20 @@ fn merge_and_save(
             .observe(max, now_ms)
             .map_err(|_| sync_client::SyncFailure::ClockOff.to_string())?;
     }
-    household.merge(merged);
+    let mut next_household = household.clone();
+    next_household.merge(merged);
+    let mut next_settings = settings.clone();
+    next_settings.last_sync_ms = Some(now_ms);
+    next_settings.last_stamp = next_household.max_stamp();
     store
-        .save_household(household)
+        .save_household(&next_household)
         .map_err(|error| error.to_string())?;
-    settings.last_sync_ms = Some(now_ms);
-    settings.last_stamp = household.max_stamp();
     store
-        .save_settings(settings)
+        .save_settings(&next_settings)
         .map_err(|error| error.to_string())?;
+    *household = next_household;
+    *settings = next_settings;
+    *clock = Clock::new(settings.device, settings.last_stamp);
     Ok(())
 }
 
@@ -819,6 +886,14 @@ fn format_local_datetime(ms: i64, tz: &TimeZone) -> Option<String> {
     ))
 }
 
+fn same_local_minute(a_ms: i64, b_ms: i64, tz: &TimeZone) -> bool {
+    format_local_datetime(a_ms, tz) == format_local_datetime(b_ms, tz)
+}
+
+fn preserve_subminute(displayed_ms: i64, original_ms: i64) -> i64 {
+    displayed_ms.saturating_add(original_ms.rem_euclid(60_000))
+}
+
 fn format_local_date(ms: i64, tz: &TimeZone) -> Option<String> {
     let dt = Timestamp::from_millisecond(ms)
         .ok()?
@@ -885,7 +960,7 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let selected_day_label = selected
         .map(|(_, _, day)| viewmodel::ordinal_day(day))
         .unwrap_or_default();
-    let (month_days, day_events) = {
+    let (month_days, mut day_events) = {
         let state = state.borrow();
         let month_days = match month {
             Some((year, month)) => viewmodel::month_grid(&state.household, year, month, &zone),
@@ -897,6 +972,27 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         };
         (month_days, day_events)
     };
+    {
+        let mut state = state.borrow_mut();
+        let live_ids: Vec<_> = state
+            .household
+            .live_events()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        for id in &live_ids {
+            if !state.event_handles.contains(id) {
+                state.event_handles.push(*id);
+            }
+        }
+        for row in &mut day_events {
+            if let Some(index) = handle_index(row.id)
+                && let Some(id) = live_ids.get(index)
+            {
+                row.id = handle_for_id(&state.event_handles, *id);
+            }
+        }
+    }
     ui.set_month_title(month_title(month).into());
     ui.set_month_start_offset(month_start_offset);
     ui.set_selected_day_label(selected_day_label.into());
@@ -922,10 +1018,20 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
         return Err("Title is required".to_string());
     }
     let tz = TimeZone::get(&zone_name).map_err(|_| format!("Unknown time zone: {zone_name}"))?;
-    let start_ms = parse_local_datetime(&start_text, &tz)
+    let mut start_ms = parse_local_datetime(&start_text, &tz)
         .ok_or_else(|| "Invalid start date or time".to_string())?;
-    let end_ms = parse_local_datetime(&end_text, &tz)
+    let mut end_ms = parse_local_datetime(&end_text, &tz)
         .ok_or_else(|| "Invalid end date or time".to_string())?;
+    if editor_id > 0
+        && let Some((original_start, original_end)) = state.borrow().editing_event_times
+    {
+        if same_local_minute(start_ms, original_start, &tz) {
+            start_ms = preserve_subminute(start_ms, original_start);
+        }
+        if same_local_minute(end_ms, original_end, &tz) {
+            end_ms = preserve_subminute(end_ms, original_end);
+        }
+    }
     if end_ms < start_ms {
         return Err("Event ends before it starts".to_string());
     }
@@ -964,32 +1070,56 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
 
     let now_ms = now_ms();
     let mut state = state.borrow_mut();
+    let device = state.settings.device;
+    let existing_id =
+        handle_index(editor_id).and_then(|index| state.event_handles.get(index).copied());
     let AppState {
         store,
         household,
         clock,
+        event_handles,
         ..
     } = &mut *state;
     let id = if editor_id > 0 {
-        RecordId(editor_id as u64)
+        existing_id.ok_or_else(|| "Event not found".to_string())?
     } else {
-        household.next_record_id()
+        household
+            .next_record_id(device)
+            .map_err(|error| error.to_string())?
     };
-    household
-        .upsert_event(clock, now_ms, id, draft)
+    let mut next_household = household.clone();
+    let mut next_clock = clock.clone();
+    next_household
+        .upsert_event(&mut next_clock, now_ms, id, draft)
         .map_err(|error| error.to_string())?;
     store
-        .save_household(household)
+        .save_household(&next_household)
         .map_err(|error| error.to_string())?;
-    Ok(i32::try_from(id.0).unwrap_or(i32::MAX))
+    *household = next_household;
+    *clock = next_clock;
+    let ui_id = if editor_id > 0 {
+        editor_id
+    } else {
+        event_handles.push(id);
+        handle_for_id(event_handles, id)
+    };
+    Ok(ui_id)
 }
 
 /// Recomputes the task list from the household.
 fn refresh_tasks(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
-    let rows = {
-        let state = state.borrow();
-        viewmodel::task_rows(&state.household)
-    };
+    let mut state = state.borrow_mut();
+    let mut rows = viewmodel::task_rows(&state.household);
+    let mut sorted_ids: Vec<_> = state.household.live_tasks().into_iter().collect();
+    sorted_ids.sort_by_key(|(id, draft)| (draft.done, *id));
+    for (id, _) in &sorted_ids {
+        if !state.task_handles.contains(id) {
+            state.task_handles.push(*id);
+        }
+    }
+    for (row, (id, _)) in rows.iter_mut().zip(sorted_ids) {
+        row.id = handle_for_id(&state.task_handles, id);
+    }
     ui.set_task_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
@@ -1061,24 +1191,40 @@ fn save_task_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<i
 
     let now_ms = now_ms();
     let mut state = state.borrow_mut();
+    let device = state.settings.device;
+    let existing_id =
+        handle_index(task_id).and_then(|index| state.task_handles.get(index).copied());
     let AppState {
         store,
         household,
         clock,
+        task_handles,
         ..
     } = &mut *state;
     let id = if task_id > 0 {
-        RecordId(task_id as u64)
+        existing_id.ok_or_else(|| "Task not found".to_string())?
     } else {
-        household.next_record_id()
+        household
+            .next_record_id(device)
+            .map_err(|error| error.to_string())?
     };
-    household
-        .upsert_task(clock, now_ms, id, draft)
+    let mut next_household = household.clone();
+    let mut next_clock = clock.clone();
+    next_household
+        .upsert_task(&mut next_clock, now_ms, id, draft)
         .map_err(|error| error.to_string())?;
     store
-        .save_household(household)
+        .save_household(&next_household)
         .map_err(|error| error.to_string())?;
-    Ok(i32::try_from(id.0).unwrap_or(i32::MAX))
+    *household = next_household;
+    *clock = next_clock;
+    let ui_id = if task_id > 0 {
+        task_id
+    } else {
+        task_handles.push(id);
+        handle_for_id(task_handles, id)
+    };
+    Ok(ui_id)
 }
 
 /// Copies the settings screen's fields into the household and settings, then persists both.
@@ -1103,14 +1249,22 @@ fn save_settings_from_ui(
         household,
         settings,
         clock,
+        ..
     } = &mut *state;
-    household.set_name(clock, now_ms, Person::A, name_a);
-    household.set_name(clock, now_ms, Person::B, name_b);
-    settings.me = me;
-    settings.hub_addr = hub_addr;
-    settings.key_hex = key_hex;
-    store.save_household(household)?;
-    store.save_settings(settings)?;
+    let mut next_household = household.clone();
+    let mut next_settings = settings.clone();
+    let mut next_clock = clock.clone();
+    next_household.set_name(&mut next_clock, now_ms, Person::A, name_a);
+    next_household.set_name(&mut next_clock, now_ms, Person::B, name_b);
+    next_settings.me = me;
+    next_settings.hub_addr = hub_addr;
+    next_settings.key_hex = key_hex;
+    next_settings.last_stamp = next_household.max_stamp();
+    store.save_household(&next_household)?;
+    store.save_settings(&next_settings)?;
+    *household = next_household;
+    *settings = next_settings;
+    *clock = next_clock;
     Ok(())
 }
 
@@ -1119,6 +1273,18 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+fn handle_index(handle: i32) -> Option<usize> {
+    usize::try_from(handle).ok()?.checked_sub(1)
+}
+
+fn handle_for_id(handles: &[RecordId], id: RecordId) -> i32 {
+    handles
+        .iter()
+        .position(|candidate| *candidate == id)
+        .and_then(|index| i32::try_from(index + 1).ok())
+        .unwrap_or(i32::MAX)
 }
 
 /// Text for the settings screen's sync status line.

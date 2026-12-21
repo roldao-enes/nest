@@ -9,10 +9,6 @@ use nest_core::Household;
 use nest_core::model::{Person, RecordId};
 use nest_core::recurrence::occurrences_between;
 
-fn saturating_i32(id: u64) -> i32 {
-    i32::try_from(id).unwrap_or(i32::MAX)
-}
-
 /// Resolves `zone` to a time zone, falling back to UTC for an unknown name.
 fn resolve_zone(zone: &str) -> (TimeZone, &str) {
     match TimeZone::get(zone) {
@@ -81,8 +77,9 @@ fn events_for_day_in(
     };
     let last_ms = day_end.saturating_sub(1);
 
+    let live_events = household.live_events();
     let mut rows: Vec<(i64, RecordId, EventRow)> = Vec::new();
-    for (id, draft) in household.live_events() {
+    for (id, draft) in live_events.iter().cloned() {
         let start_ms = match draft.recurrence {
             None => {
                 if draft.start_ms < day_start || draft.start_ms >= day_end {
@@ -111,7 +108,11 @@ fn events_for_day_in(
             start_ms,
             id,
             EventRow {
-                id: saturating_i32(id.0),
+                id: live_events
+                    .iter()
+                    .position(|(live_id, _)| *live_id == id)
+                    .and_then(|index| i32::try_from(index + 1).ok())
+                    .unwrap_or(i32::MAX),
                 title: draft.title.into(),
                 time: time.into(),
                 all_day: draft.all_day,
@@ -356,11 +357,7 @@ pub fn ordinal_day(day: u8) -> String {
 
 /// The draft of the live task with `id`, or `None` if it never existed or was deleted.
 pub fn find_live_task(household: &Household, id: RecordId) -> Option<nest_core::model::TaskDraft> {
-    household
-        .live_tasks()
-        .into_iter()
-        .find(|(task_id, _)| *task_id == id)
-        .map(|(_, draft)| draft)
+    household.live_task(id)
 }
 
 /// The live tasks, undone ones first, for the tasks screen.
@@ -377,7 +374,7 @@ pub fn task_rows(household: &Household) -> Vec<TaskRow> {
                 .unwrap_or_default();
             let done = draft.done;
             let row = TaskRow {
-                id: saturating_i32(id.0),
+                id: 0,
                 title: draft.title.into(),
                 done,
                 due: draft.due.unwrap_or_default().into(),
@@ -387,7 +384,13 @@ pub fn task_rows(household: &Household) -> Vec<TaskRow> {
         })
         .collect();
     rows.sort_by_key(|(done, id, _)| (*done, *id));
-    rows.into_iter().map(|(_, _, row)| row).collect()
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, (_, _, mut row))| {
+            row.id = i32::try_from(index + 1).unwrap_or(i32::MAX);
+            row
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -457,7 +460,7 @@ mod tests {
 
         let rows = events_for_day(&household, (2027, 5, 10), LISBON);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].id, 2);
+        assert_eq!(rows[0].id, 1);
         assert_eq!(rows[0].title.as_str(), "Dentist");
         assert_eq!(rows[0].time.as_str(), "09:00–10:00");
         assert_eq!(rows[0].location.as_str(), "Clinic");

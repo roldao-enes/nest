@@ -121,10 +121,10 @@ fn hex_digit(byte: u8) -> Option<u8> {
 }
 
 /// A fresh 32-byte pairing key from the operating system's random source.
-pub fn generate_key() -> [u8; 32] {
+pub fn generate_key() -> Result<[u8; 32], getrandom::Error> {
     let mut key = [0u8; 32];
-    getrandom::fill(&mut key).expect("operating system random source unavailable");
-    key
+    getrandom::fill(&mut key)?;
+    Ok(key)
 }
 
 /// Read and decode a key file.
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn generated_key_is_64_hex_chars() {
-        let hex = encode_key(&generate_key());
+        let hex = encode_key(&generate_key().unwrap());
         assert_eq!(hex.len(), 64);
         assert!(decode_key(&hex).is_ok());
     }

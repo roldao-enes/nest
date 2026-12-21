@@ -49,6 +49,7 @@ export component SettingsScreen inherits Rectangle {
                     alignment: start;
                     FieldLabel { text: "Person A name"; }
                     LineEdit {
+                        accessible-label: "Person A name";
                         text <=> root.name-a;
                         placeholder-text: "Name";
                         height: 48px;
@@ -62,6 +63,7 @@ export component SettingsScreen inherits Rectangle {
                     alignment: start;
                     FieldLabel { text: "Person B name"; }
                     LineEdit {
+                        accessible-label: "Person B name";
                         text <=> root.name-b;
                         placeholder-text: "Name";
                         height: 48px;
@@ -140,6 +142,7 @@ export component SettingsScreen inherits Rectangle {
                             wrap: word-wrap;
                         }
                         LineEdit {
+                            accessible-label: "Hub address";
                             text <=> root.hub-addr;
                             placeholder-text: "host:port";
                             height: 48px;
@@ -159,6 +162,7 @@ export component SettingsScreen inherits Rectangle {
                             color: Theme.text-tertiary;
                         }
                         LineEdit {
+                            accessible-label: "Pairing key";
                             text <=> root.key-hex;
                             placeholder-text: "64 hex characters";
                             input-type: InputType.password;

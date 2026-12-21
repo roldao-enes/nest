@@ -23,6 +23,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use nest_core::Household;
@@ -108,18 +109,43 @@ pub fn request(
     timeout: Duration,
 ) -> Result<Household, SyncError> {
     let deadline = Instant::now() + timeout;
-    // Name resolution has no deadline of its own; everything after it is budgeted.
-    let addr = addr
-        .to_socket_addrs()
-        .map_err(map_io)?
-        .next()
-        .ok_or_else(|| {
+    let address_text = addr.to_owned();
+    let (resolved_tx, resolved_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = address_text
+            .to_socket_addrs()
+            .map(|addresses| addresses.collect::<Vec<_>>());
+        let _ = resolved_tx.send(result);
+    });
+    let addresses = resolved_rx
+        .recv_timeout(remaining(deadline)?)
+        .map_err(|_| SyncError::Timeout)?
+        .map_err(map_io)?;
+    if addresses.is_empty() {
+        return Err(SyncError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{addr:?} did not resolve to a socket address"),
+        )));
+    }
+    let mut last_error = None;
+    let mut stream = None;
+    for address in &addresses {
+        match TcpStream::connect_timeout(address, remaining(deadline)?) {
+            Ok(connected) => {
+                stream = Some(connected);
+                break;
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    let stream = stream.ok_or_else(|| {
+        last_error.map(map_io).unwrap_or_else(|| {
             SyncError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{addr:?} did not resolve to a socket address"),
+                io::ErrorKind::ConnectionRefused,
+                "all resolved addresses refused the connection",
             ))
-        })?;
-    let stream = TcpStream::connect_timeout(&addr, remaining(deadline)?).map_err(map_io)?;
+        })
+    })?;
 
     let mut initiator = noise_builder(key)?.build_initiator().map_err(map_snow)?;
 
@@ -278,11 +304,7 @@ fn send_stream(
     for (chunk_index, chunk) in chunks.iter().enumerate() {
         let json = serde_json::to_vec(chunk)
             .map_err(|e| SyncError::Protocol(format!("serialising a household chunk: {e}")))?;
-        let fragment_count = if json.is_empty() {
-            1
-        } else {
-            json.len().div_ceil(MAX_FRAGMENT_BYTES)
-        };
+        let fragment_count = json.len().div_ceil(MAX_FRAGMENT_BYTES);
         for fragment_index in 0..fragment_count {
             let start = fragment_index * MAX_FRAGMENT_BYTES;
             let end = json.len().min(start + MAX_FRAGMENT_BYTES);
@@ -372,6 +394,11 @@ fn receive_reply(
                 }
             }
             REPLY_REFUSED => {
+                if flags != FLAG_CHUNK_END | FLAG_STREAM_END {
+                    return Err(SyncError::Protocol(
+                        "a refusal must be one complete stream message".into(),
+                    ));
+                }
                 return Err(SyncError::Rejected(
                     String::from_utf8_lossy(&body).into_owned(),
                 ));
@@ -782,7 +809,7 @@ mod tests {
             mine.upsert_event(
                 &mut clock,
                 1_000,
-                RecordId(i as u64 + 1),
+                RecordId((i as u128) + 1),
                 EventDraft {
                     title: format!("event {i}"),
                     start_ms,

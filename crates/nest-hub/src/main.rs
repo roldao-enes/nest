@@ -24,7 +24,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     match parse_args(std::env::args().skip(1))? {
         Command::NewKey => {
-            println!("{}", encode_key(&generate_key()));
+            let key = generate_key().map_err(|error| {
+                format!("cannot generate a pairing key from the operating system: {error}")
+            })?;
+            println!("{}", encode_key(&key));
             Ok(())
         }
         Command::Serve {

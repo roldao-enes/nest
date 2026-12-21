@@ -375,7 +375,7 @@ fn main_window_exposes_accessible_shell_controls() {
         "Calendar",
         "Tasks",
         "Settings",
-        "Not synced",
+        "Not paired yet",
     ] {
         assert!(
             has_accessible_label(&ui, label),
@@ -1051,7 +1051,7 @@ fn checking_a_task_marks_it_done_and_sorts_it_last() {
             .expect("task row")
     };
     let first_id = task_id("First");
-    let second_id = task_id("Second");
+    let _second_id = task_id("Second");
 
     ui.invoke_toggle_task(first_id, true);
     assert_eq!(ui.get_error_text().as_str(), "");
@@ -1065,12 +1065,10 @@ fn checking_a_task_marks_it_done_and_sorts_it_last() {
     let drafts: std::collections::HashMap<_, _> = household
         .live_tasks()
         .into_iter()
-        .map(|(id, draft)| (id.0, draft))
+        .map(|(_, draft)| (draft.title.clone(), draft))
         .collect();
-    let first = u64::try_from(first_id).unwrap();
-    let second = u64::try_from(second_id).unwrap();
-    assert!(drafts[&first].done);
-    assert!(!drafts[&second].done);
+    assert!(drafts["First"].done);
+    assert!(!drafts["Second"].done);
 }
 
 #[test]
