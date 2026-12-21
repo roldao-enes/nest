@@ -73,6 +73,10 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         ui.set_name_b(state.household.name(Person::B).into());
         ui.set_hub_addr(state.settings.hub_addr.as_str().into());
         ui.set_key_hex(state.settings.key_hex.as_str().into());
+        ui.set_connection_configured(connection_configured(
+            &state.settings.hub_addr,
+            &state.settings.key_hex,
+        ));
         ui.set_last_sync_text(last_sync_text(state.settings.last_sync_ms).into());
         ui.set_last_sync_short(last_sync_short(state.settings.last_sync_ms, now_ms()).into());
         ui.set_error_text("".into());
@@ -98,6 +102,11 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 match save_settings_from_ui(&ui, &state) {
                     Ok(()) => {
                         ui.set_error_text("".into());
+                        let configured = {
+                            let state = state.borrow();
+                            connection_configured(&state.settings.hub_addr, &state.settings.key_hex)
+                        };
+                        ui.set_connection_configured(configured);
                         refresh_tasks(&ui, &state);
                         refresh_overview(&ui, &state);
                     }
@@ -492,6 +501,8 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         let state = state.clone();
         move |supplied| {
             let Some(ui) = weak.upgrade() else { return };
+            let last_sync = state.borrow().settings.last_sync_ms;
+            ui.set_last_sync_short(last_sync_short(last_sync, now_ms()).into());
             let zone = ui.get_zone().to_string();
             let current = if supplied.as_str().trim().is_empty() {
                 let (year, month, day) = today_in(&zone);
@@ -521,7 +532,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
 
     let paired = {
         let state = state.borrow();
-        !state.settings.hub_addr.trim().is_empty() && !state.settings.key_hex.trim().is_empty()
+        connection_configured(&state.settings.hub_addr, &state.settings.key_hex)
     };
     if paired {
         start_sync(&ui, &state, &sync_shared);
@@ -1117,6 +1128,11 @@ fn last_sync_text(last_sync_ms: Option<u64>) -> String {
             None => "Last synced: unknown".to_string(),
         },
     }
+}
+
+/// Whether both connection fields are saved and non-blank, matching the sync client's check.
+fn connection_configured(hub_addr: &str, key_hex: &str) -> bool {
+    !hub_addr.trim().is_empty() && !key_hex.trim().is_empty()
 }
 
 /// Short relative text for the app bar's sync status; the full timestamp stays in Settings.

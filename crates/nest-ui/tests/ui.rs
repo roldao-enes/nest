@@ -1769,3 +1769,39 @@ fn settings_identity_copy_uses_person_b_name() {
     settings_tab.invoke_accessible_default_action();
     assert!(has_accessible_label(&ui, "This device belongs to Bo"));
 }
+
+#[test]
+fn settings_does_not_collapse_before_connection_is_saved() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+
+    ui.set_hub_addr("192.168.1.10:7777".into());
+    ui.set_key_hex("aa".repeat(32).into());
+    assert!(!has_accessible_label(&ui, "Home hub configured"));
+    assert!(has_accessible_label(&ui, "Hub address"));
+    assert!(has_accessible_label(&ui, "Pairing key"));
+
+    ui.invoke_save_settings();
+    assert!(has_accessible_label(&ui, "Home hub configured"));
+}
+
+#[test]
+fn relative_sync_time_refreshes_on_minute_tick() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let mut settings = paired_settings("");
+    settings.last_sync_ms = Some(now_ms().saturating_sub(125_000));
+    store.save_settings(&settings).unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_last_sync_short("stale".into());
+    ui.invoke_date_refresh("".into());
+    assert_eq!(ui.get_last_sync_short().as_str(), "2 min ago");
+}

@@ -97,6 +97,7 @@ export component MainWindow inherits Window {
     in-out property <string> name-b: "";
     in-out property <string> hub-addr: "";
     in-out property <string> key-hex: "";
+    in-out property <bool> connection-configured: false;
     in-out property <string> last-sync-text: "";
     in-out property <string> last-sync-short: "";
     in-out property <string> sync-status: "";
@@ -294,6 +295,7 @@ export component MainWindow inherits Window {
                     name-b <=> root.name-b;
                     hub-addr <=> root.hub-addr;
                     key-hex <=> root.key-hex;
+                    connection-configured: root.connection-configured;
                     last-sync-text: root.last-sync-text;
                     error-text: root.error-text;
                     save-settings => { root.save-settings(); }

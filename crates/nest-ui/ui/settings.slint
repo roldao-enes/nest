@@ -10,7 +10,7 @@ export component SettingsScreen inherits Rectangle {
     in-out property <string> key-hex: "";
     in property <string> last-sync-text: "";
     in property <string> error-text: "";
-    property <bool> connection-configured: root.hub-addr != "" && root.key-hex != "";
+    in property <bool> connection-configured: false;
     property <bool> connection-editing: false;
     callback save-settings();
 

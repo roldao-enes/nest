@@ -179,6 +179,9 @@ export component CalendarScreen inherits Rectangle {
                             height: parent.height;
                             background: cell-data.date == root.selected-day ? Theme.accent : transparent;
                             border-radius: Theme.radius-sm;
+                            border-width: day-focus.has-focus ? Theme.focus-ring-width : 0px;
+                            border-color: Theme.accent;
+                            forward-focus: day-focus;
 
                             VerticalBox {
                                 alignment: center;
@@ -204,11 +207,23 @@ export component CalendarScreen inherits Rectangle {
                                 }
                             }
 
-                            TouchArea {
+                            day-touch := TouchArea {
                                 accessible-role: button;
                                 accessible-label: cell-data.date;
                                 accessible-action-default => { root.select-day(cell-data.date); }
                                 clicked => { root.select-day(cell-data.date); }
+                            }
+
+                            day-focus := FocusScope {
+                                x: 0;
+                                width: 0;
+                                key-pressed(event) => {
+                                    if (event.text == Key.Space || event.text == Key.Return) {
+                                        day-touch.clicked();
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
                             }
                         }
                     }
