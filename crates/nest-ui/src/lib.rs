@@ -1543,7 +1543,13 @@ pub extern "C" fn nest_ios_main() {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .expect("iOS HOME unavailable");
-    run(home.join("Documents")).expect("app failed");
+    let store = Store::open(home.join("Documents")).expect("iOS store failed");
+    build_window_with_scheduler(
+        store,
+        Box::new(reminders::IosScheduler::new()),
+    )
+    .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
+    .expect("app failed");
 }
 
 #[cfg(test)]

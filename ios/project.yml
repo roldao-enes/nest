@@ -8,6 +8,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources/main.c
+      - path: Sources/ReminderBridge.m
       - path: Sources/Assets.xcassets
     info:
       path: Sources/Info.plist

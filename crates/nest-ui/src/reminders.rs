@@ -124,6 +124,61 @@ impl ReminderScheduler for AndroidScheduler {
     }
 }
 
+#[cfg(target_os = "ios")]
+#[allow(unsafe_code)]
+mod ios {
+    use super::{ReminderError, ReminderRequest, ReminderScheduler, ReminderStatus};
+    use std::ffi::CString;
+
+    unsafe extern "C" {
+        fn nest_reminders_permission_status() -> i32;
+        fn nest_reminders_schedule(identifier: *const std::ffi::c_char, trigger_ms: i64, title: *const std::ffi::c_char);
+        fn nest_reminders_cancel_all();
+    }
+
+    pub struct IosScheduler;
+
+    impl IosScheduler {
+        pub fn new() -> Self {
+            Self
+        }
+    }
+
+    impl ReminderScheduler for IosScheduler {
+        fn request_permission(&mut self) -> ReminderStatus {
+            let status = unsafe { nest_reminders_permission_status() };
+            if status == 0 {
+                ReminderStatus::Ready
+            } else {
+                ReminderStatus::PermissionDenied
+            }
+        }
+
+        fn cancel_all(&mut self) -> Result<(), ReminderError> {
+            unsafe { nest_reminders_cancel_all() };
+            Ok(())
+        }
+
+        fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError> {
+            let identifier = CString::new(request.id.as_str())
+                .map_err(|error| ReminderError::Native(error.to_string()))?;
+            let title = CString::new(request.title.as_str())
+                .map_err(|error| ReminderError::Native(error.to_string()))?;
+            unsafe {
+                nest_reminders_schedule(
+                    identifier.as_ptr(),
+                    request.trigger_ms,
+                    title.as_ptr(),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub use ios::IosScheduler;
+
 pub fn reconcile_reminders(
     household: &Household,
     settings: &mut Settings,
