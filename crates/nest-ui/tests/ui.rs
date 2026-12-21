@@ -28,6 +28,10 @@ fn has_accessible_label(ui: &nest_ui::MainWindow, label: &str) -> bool {
         .is_some()
 }
 
+fn accessible_label_count(ui: &nest_ui::MainWindow, label: &str) -> usize {
+    ElementHandle::find_by_accessible_label(ui, label).count()
+}
+
 fn day_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
     ui.get_day_events()
         .iter()
@@ -59,6 +63,190 @@ fn main_window_exposes_accessible_shell_controls() {
             has_accessible_label(&ui, label),
             "missing accessible label {label:?}"
         );
+    }
+}
+
+#[test]
+fn shell_exposes_compact_actions_and_sync_timestamp() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_last_sync_text("2 minutes ago".into());
+    ui.set_sync_status("Synced".into());
+
+    assert!(has_accessible_label(&ui, "Refresh sync"));
+    assert!(has_accessible_label(&ui, "Synced · 2 minutes ago"));
+}
+
+#[test]
+fn refresh_is_not_actionable_while_syncing() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_sync_status("Syncing…".into());
+    let refresh = ElementHandle::find_by_accessible_label(&ui, "Refresh sync")
+        .next()
+        .expect("refresh button");
+    refresh.invoke_accessible_default_action();
+
+    assert_eq!(ui.get_sync_status().as_str(), "Syncing…");
+}
+
+#[test]
+fn calendar_uses_month_grid_and_selected_day_agenda() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(accessible_label_count(&ui, "2027-05-10"), 1);
+
+    for label in ["Previous month", "Next month", "Add event"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
+    assert!(has_accessible_label(&ui, "Events on 2027-05-10"));
+
+    let next = ElementHandle::find_by_accessible_label(&ui, "Next month")
+        .next()
+        .expect("next month button");
+    next.invoke_accessible_default_action();
+    assert_eq!(ui.get_view_month().as_str(), "2027-06");
+
+    let add = ElementHandle::find_by_accessible_label(&ui, "Add event")
+        .next()
+        .expect("add event button");
+    add.invoke_accessible_default_action();
+    assert!(ui.get_editor_open());
+    ui.set_editor_title("Dentist".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.invoke_save_event();
+    let event_id = ui.get_day_events().iter().next().expect("event row").id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})")
+    ));
+}
+
+#[test]
+fn editors_progressively_disclose_optional_fields() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    ui.invoke_new_event();
+    for label in [
+        "Title",
+        "Start",
+        "End",
+        "All day",
+        "More details",
+        "Save",
+        "Cancel",
+    ] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing event label {label:?}"
+        );
+    }
+    for label in ["Location", "Notes", "Repeats"] {
+        assert!(
+            !has_accessible_label(&ui, label),
+            "optional event field should be hidden: {label:?}"
+        );
+    }
+    let more_event = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .next()
+        .expect("event details disclosure");
+    more_event.invoke_accessible_default_action();
+    for label in ["Location", "Notes", "Repeats"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing expanded event field {label:?}"
+        );
+    }
+
+    ui.invoke_cancel_edit();
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    ui.invoke_new_task();
+    for label in ["Title", "Done", "More details", "Save", "Cancel"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing task label {label:?}"
+        );
+    }
+    for label in ["Notes", "Due date", "Assignee"] {
+        assert!(
+            !has_accessible_label(&ui, label),
+            "optional task field should be hidden: {label:?}"
+        );
+    }
+    let more_task = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .next()
+        .expect("task details disclosure");
+    more_task.invoke_accessible_default_action();
+    for label in ["Notes", "Due date", "Assignee"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing expanded task field {label:?}"
+        );
+    }
+}
+
+#[test]
+fn settings_and_task_actions_are_clear() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    assert!(has_accessible_label(&ui, "Add task"));
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.invoke_save_task();
+    let task_id = ui
+        .get_task_rows()
+        .iter()
+        .find(|row| row.title.as_str() == "Buy milk")
+        .expect("saved task")
+        .id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {task_id})")
+    ));
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Delete Buy milk (task {task_id})")
+    ));
+
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .next()
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+    for label in [
+        "Household",
+        "Connect to home hub",
+        "Sync status",
+        "Save",
+        "Hostname or IP and port, e.g. 192.168.1.10:7777",
+        "64 hex characters",
+        "Never synced",
+    ] {
+        assert!(has_accessible_label(&ui, label), "missing label {label:?}");
     }
 }
 

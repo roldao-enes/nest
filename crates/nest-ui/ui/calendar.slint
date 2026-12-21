@@ -22,7 +22,6 @@ export component CalendarScreen inherits Rectangle {
     in property <int> month-start-offset: 0;
     in property <string> selected-day: "";
     in property <[DayCell]> month-days;
-    in property <[DayCell]> week-days;
     in property <[EventRow]> day-events;
     in property <string> error-text: "";
 
@@ -52,7 +51,7 @@ export component CalendarScreen inherits Rectangle {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "‹";
+                    text: Theme.icon-previous;
                     accessible-label: "Previous month";
                     width: 48px;
                     height: 48px;
@@ -68,7 +67,7 @@ export component CalendarScreen inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 Button {
-                    text: "›";
+                    text: Theme.icon-next;
                     accessible-label: "Next month";
                     width: 48px;
                     height: 48px;
@@ -195,60 +194,8 @@ export component CalendarScreen inherits Rectangle {
                 }
             }
 
-            HorizontalBox {
-                height: 56px;
-                spacing: Theme.space-xs;
-
-                for cell in root.week-days : Rectangle {
-                    height: 56px;
-                    horizontal-stretch: 1;
-                    background: cell.date == root.selected-day ? Theme.accent : Theme.surface;
-                    border-width: cell.date == root.selected-day ? 0px : 1px;
-                    border-color: Theme.border;
-                    border-radius: Theme.radius-sm;
-
-                    VerticalBox {
-                        alignment: center;
-                        spacing: 2px;
-
-                        Text {
-                            text: cell.day;
-                            font-size: 15px;
-                            color: cell.date == root.selected-day
-                                ? Theme.accent-text
-                                : Theme.text;
-                            horizontal-alignment: center;
-                        }
-                        Rectangle {
-                            width: 5px;
-                            height: 5px;
-                            border-radius: 2.5px;
-                            background: cell.has-events
-                                ? (cell.date == root.selected-day
-                                    ? Theme.accent-text
-                                    : Theme.accent)
-                                : transparent;
-                        }
-                    }
-
-                    TouchArea {
-                        accessible-role: button;
-                        accessible-label: cell.date;
-                        clicked => { root.select-day(cell.date); }
-                    }
-                }
-            }
-
-            Button {
-                text: "Add event";
-                primary: true;
-                height: 48px;
-                horizontal-stretch: 1;
-                clicked => { root.new-event(); }
-            }
-
             SectionTitle {
-                text: "Events";
+                text: "Events on " + root.selected-day;
             }
 
             if root.day-events.length == 0 : Rectangle {
@@ -277,6 +224,9 @@ export component CalendarScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 border-radius: Theme.radius-md;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-blur: Theme.shadow-blur;
+                drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 VerticalBox {
                     padding: Theme.space-md;
@@ -303,6 +253,15 @@ export component CalendarScreen inherits Rectangle {
                     accessible-label: row.title + ", " + row.time + " (event " + row.id + ")";
                     clicked => { root.edit-event(row.id); }
                 }
+            }
+
+            Button {
+                text: Theme.icon-add + "  Add event";
+                accessible-label: "Add event";
+                primary: true;
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.new-event(); }
             }
         }
     }

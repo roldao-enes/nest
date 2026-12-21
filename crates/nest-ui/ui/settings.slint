@@ -59,7 +59,14 @@ export component SettingsScreen inherits Rectangle {
             }
 
             SectionTitle {
-                text: "Home hub";
+                text: "Connect to home hub";
+            }
+
+            Text {
+                text: "Use your home hub to keep both household members in sync.";
+                font-size: 13px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
             }
 
             VerticalBox {
@@ -85,7 +92,8 @@ export component SettingsScreen inherits Rectangle {
                 alignment: start;
                 FieldLabel { text: "Pairing key"; }
                 Text {
-                    text: "64 hex characters";
+                    text: "64 hex characters from your household pairing setup.";
+                    accessible-label: "64 hex characters";
                     font-size: 12px;
                     color: Theme.text-tertiary;
                 }
@@ -121,6 +129,9 @@ export component SettingsScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 border-radius: Theme.radius-md;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-blur: Theme.shadow-blur;
+                drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 Text {
                     x: Theme.space-md;
