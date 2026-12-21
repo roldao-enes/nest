@@ -144,7 +144,10 @@ export component TaskEditor inherits Rectangle {
     in property <string> name-a: "";
     in property <string> name-b: "";
     in property <string> error-text: "";
-    property <bool> details-expanded: false;
+    property <bool> has-optional-values: root.task-editor-notes != ""
+        || root.task-editor-due != ""
+        || root.task-editor-assignee > 0;
+    property <bool> details-expanded: root.has-optional-values;
 
     callback save-task();
     callback delete-task(int);

@@ -15,7 +15,11 @@ export component EventEditor inherits Rectangle {
     in-out property <int> editor-recurrence: 0;
     in-out property <string> editor-recurrence-until: "";
     in property <string> error-text: "";
-    property <bool> details-expanded: false;
+    property <bool> has-optional-values: root.editor-location != ""
+        || root.editor-notes != ""
+        || root.editor-recurrence > 0
+        || root.editor-recurrence-until != "";
+    property <bool> details-expanded: root.has-optional-values;
 
     callback save-event();
     callback delete-event(int);

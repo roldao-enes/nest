@@ -1572,3 +1572,36 @@ fn sync_status_copy_uses_short_timestamp() {
     ui.set_sync_status("Synced".into());
     assert!(has_accessible_label(&ui, "Synced · 2 minutes ago"));
 }
+
+#[test]
+fn editing_populated_records_expands_optional_details() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+
+    ui.invoke_new_event();
+    ui.set_editor_title("Dentist".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.set_editor_location("Clinic".into());
+    ui.set_editor_notes("Bring card".into());
+    ui.invoke_save_event();
+    let event_id = ui.get_day_events().iter().next().expect("saved event").id;
+    ui.invoke_edit_event(event_id);
+    assert!(has_accessible_label(&ui, "Location"));
+    assert!(has_accessible_label(&ui, "Notes"));
+    ui.invoke_cancel_edit();
+
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.set_task_editor_due("2027-05-12".into());
+    ui.set_task_editor_assignee(1);
+    ui.invoke_save_task();
+    let task_id = ui.get_task_rows().iter().next().expect("saved task").id;
+    ui.invoke_edit_task(task_id);
+    assert!(has_accessible_label(&ui, "Due date"));
+    assert!(has_accessible_label(&ui, "Assignee"));
+}
