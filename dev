@@ -9,6 +9,7 @@ case "$cmd" in
   doctor)   exec scripts/doctor.sh ;;
   run)      exec cargo run -p "$APP_UI_CRATE" --bin "$APP_BIN" -- "$@" ;;
   check)    scripts/ci/check-spdx.sh
+            scripts/ci/check-branding.sh
             cargo fmt --all --check
             cargo clippy --workspace --all-targets --locked -- -D warnings
             cargo test --workspace --locked
@@ -31,7 +32,7 @@ $APP_DISPLAY_NAME ($APP_VERSION)
 
   ./dev doctor                                     check which platforms this machine can build
   ./dev run                                        run the desktop app
-  ./dev check                                      fmt + clippy + tests + licences (what CI runs)
+  ./dev check                                      fmt + clippy + tests + branding + licences (what CI runs)
   ./dev fix                                        auto-format and apply clippy fixes
   ./dev package                                    installer for this OS -> dist/
   ./dev linux                                      Ubuntu .deb via Docker (from a Mac)

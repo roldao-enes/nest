@@ -134,7 +134,26 @@ fn overview_screen_and_navigation() {
     event_row.invoke_accessible_default_action();
     assert!(ui.get_editor_open());
     assert_eq!(ui.get_editor_title().as_str(), "Dentist");
-    ui.invoke_cancel_edit();
+    ui.set_editor_title("Doctor".into());
+    ui.invoke_save_event();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert_eq!(overview_event_titles(&ui), vec!["Doctor"]);
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Doctor, 09:00–10:00 (event {event_id})")
+    ));
+
+    let edited_event_row = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Doctor, 09:00–10:00 (event {event_id})"),
+    )
+    .next()
+    .expect("edited overview event row");
+    edited_event_row.invoke_accessible_default_action();
+    ui.invoke_delete_event(event_id);
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert!(overview_event_titles(&ui).is_empty());
+    assert!(has_accessible_label(&ui, "No upcoming events"));
 
     let edit_task =
         ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {task_id})"))
@@ -143,11 +162,18 @@ fn overview_screen_and_navigation() {
     edit_task.invoke_accessible_default_action();
     assert!(ui.get_task_editor_open());
     assert_eq!(ui.get_task_editor_title().as_str(), "Buy milk");
-    ui.invoke_cancel_task_edit();
+    ui.set_task_editor_title("Buy oat milk".into());
+    ui.invoke_save_task();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert_eq!(overview_task_titles(&ui), vec!["Buy oat milk"]);
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Complete Buy oat milk (task {task_id})")
+    ));
 
     let checkbox = ElementHandle::find_by_accessible_label(
         &ui,
-        &format!("Complete Buy milk (task {task_id})"),
+        &format!("Complete Buy oat milk (task {task_id})"),
     )
     .next()
     .expect("overview task checkbox");
