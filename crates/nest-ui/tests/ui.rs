@@ -1957,11 +1957,12 @@ fn white_space_tasks_gutters_and_section_gap() {
         })
         .collect();
 
-    let (add_x, _, add_right, add_bottom) = rect_of(&add);
+    let (add_x, add_y, add_right, add_bottom) = rect_of(&add);
     let (row_x, row_y, row_right, row_bottom) = rect_of(&rows[0]);
     let (_, second_y, _, _) = rect_of(&rows[1]);
     assert_gap(add_x, 16.0, "tasks page gutter");
     assert_gap(add_right - add_x, 420.0 - 32.0, "tasks content width");
+    assert_gap(add_bottom - add_y, 48.0, "add task touch target");
     assert_gap(row_x, 16.0, "task row gutter");
     assert_gap(row_right - row_x, 420.0 - 32.0, "task row width");
     assert_gap(row_bottom - row_y, 72.0, "task row height");

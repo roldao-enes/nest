@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { ErrorBanner, SectionTitle, Theme } from "theme.slint";
+import { ErrorBanner, PrimaryButton, SectionTitle, Theme } from "theme.slint";
 
 export struct EventRow {
     id: int,
@@ -222,6 +222,7 @@ export component CalendarScreen inherits Rectangle {
                                     horizontal-alignment: center;
                                 }
                                 Rectangle {
+                                    x: (parent.width - self.width) / 2.0;
                                     width: 5px;
                                     height: 5px;
                                     border-radius: 2.5px;
@@ -361,14 +362,13 @@ export component CalendarScreen inherits Rectangle {
             padding-right: Theme.page-gutter-compact;
             padding-top: Theme.space-md;
             padding-bottom: Theme.space-md;
+            alignment: center;
 
-            Button {
+            PrimaryButton {
                 icon: Icons.add;
                 icon-size: Theme.icon-size-sm;
-                colorize-icon: true;
                 text: "Add event";
                 accessible-label: "Add event";
-                primary: true;
                 height: 48px;
                 horizontal-stretch: 1;
                 clicked => { root.new-event(); }
