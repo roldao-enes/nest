@@ -31,6 +31,7 @@ int nest_reminders_permission_status(void) {
             switch (settings.authorizationStatus) {
                 case UNAuthorizationStatusAuthorized:
                 case UNAuthorizationStatusProvisional:
+                case UNAuthorizationStatusEphemeral:
                     status = 0;
                     break;
                 case UNAuthorizationStatusDenied:
