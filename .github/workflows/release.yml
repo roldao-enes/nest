@@ -4,7 +4,7 @@
 #
 # Works with no setup. Optional hardening: if main is protected by a ruleset that blocks
 # github-actions[bot], add a deploy key with write access (on the bypass list) as the secret
-# RELEASE_DEPLOY_KEY; the tag push then starts the Desktop workflow by itself.
+# RELEASE_DEPLOY_KEY; the tag push then starts the Mobile workflow by itself.
 name: Release
 
 on:
