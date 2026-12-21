@@ -50,6 +50,7 @@ struct AppState {
     task_handles: Vec<RecordId>,
     editing_event_times: Option<(i64, i64)>,
     reminder_scheduler: Box<dyn reminders::ReminderScheduler>,
+    reminder_status: reminders::ReminderStatus,
     foreground_timer: slint::Timer,
 }
 
@@ -84,6 +85,7 @@ pub fn build_window_with_scheduler(
         task_handles: Vec::new(),
         editing_event_times: None,
         reminder_scheduler,
+        reminder_status: reminders::ReminderStatus::Ready,
         foreground_timer: slint::Timer::default(),
     }));
     let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
@@ -101,8 +103,8 @@ pub fn build_window_with_scheduler(
                 let (Some(state), Some(ui)) = (state_weak.upgrade(), ui_weak.upgrade()) else {
                     return;
                 };
-                reconcile_state_reminders(&state);
-                ui.set_error_text("".into());
+                let status = reconcile_state_reminders(&state);
+                ui.set_error_text(reminder_status_text(status).into());
             },
         );
     }
@@ -134,7 +136,8 @@ pub fn build_window_with_scheduler(
     refresh_calendar(&ui, &state);
     refresh_tasks(&ui, &state);
     refresh_overview(&ui, &state);
-    reconcile_state_reminders(&state);
+    let reminder_status = reconcile_state_reminders(&state);
+    ui.set_error_text(reminder_status_text(reminder_status).into());
 
     let weak = ui.as_weak();
     ui.on_save_settings({
@@ -318,7 +321,8 @@ pub fn build_window_with_scheduler(
             let Some(ui) = weak.upgrade() else { return };
             match save_event_from_ui(&ui, &state) {
                 Ok(saved_id) => {
-                    ui.set_error_text("".into());
+                    let status = state.borrow().reminder_status;
+                    ui.set_error_text(reminder_status_text(status).into());
                     ui.set_editor_id(saved_id);
                     ui.set_editor_open(false);
                     state.borrow_mut().editing_event_times = None;
@@ -350,6 +354,7 @@ pub fn build_window_with_scheduler(
                     clock,
                     settings,
                     reminder_scheduler,
+                    reminder_status,
                     ..
                 } = &mut *state;
                 let mut next_household = household.clone();
@@ -366,18 +371,21 @@ pub fn build_window_with_scheduler(
                 *household = next_household;
                 *clock = next_clock;
                 *settings = next_settings;
-                reminders::reconcile_reminders(
+                *reminder_status = match reminders::reconcile_reminders(
                     household,
                     settings,
                     now_ms(),
                     &mut **reminder_scheduler,
-                )
-                .map_err(|e| e.to_string())?;
+                ) {
+                    Ok(status) => status,
+                    Err(_) => reminders::ReminderStatus::Unsupported,
+                };
                 Ok(())
             })();
             match result {
                 Ok(()) => {
-                    ui.set_error_text("".into());
+                    let status = state.borrow().reminder_status;
+                    ui.set_error_text(reminder_status_text(status).into());
                     if editor_id == id {
                         ui.set_editor_open(false);
                         ui.set_editor_id(0);
@@ -663,16 +671,30 @@ pub fn build_window_with_scheduler(
     Ok(ui)
 }
 
-fn reconcile_state_reminders(state: &Rc<RefCell<AppState>>) {
+fn reconcile_state_reminders(state: &Rc<RefCell<AppState>>) -> reminders::ReminderStatus {
     let mut state = state.borrow_mut();
     let AppState {
+        store,
         household,
         settings,
         reminder_scheduler,
+        reminder_status,
         ..
     } = &mut *state;
-    let _ =
-        reminders::reconcile_reminders(household, settings, now_ms(), &mut **reminder_scheduler);
+    let before = settings.reminders.clone();
+    *reminder_status = match reminders::reconcile_reminders(
+        household,
+        settings,
+        now_ms(),
+        &mut **reminder_scheduler,
+    ) {
+        Ok(status) => status,
+        Err(_) => reminders::ReminderStatus::Unsupported,
+    };
+    if settings.reminders != before {
+        let _ = store.save_settings(settings);
+    }
+    *reminder_status
 }
 
 /// The status shown while the worker is talking to the hub.
@@ -762,7 +784,8 @@ fn apply_sync_result(
 
     match outcome {
         Ok(()) => {
-            reconcile_state_reminders(state);
+            let reminder_status = reconcile_state_reminders(state);
+            ui.set_error_text(reminder_status_text(reminder_status).into());
             refresh_calendar(ui, state);
             refresh_tasks(ui, state);
             refresh_overview(ui, state);
@@ -1002,6 +1025,18 @@ fn reminder_offset(choice: i32) -> Result<ReminderOffset, String> {
     }
 }
 
+fn reminder_status_text(status: reminders::ReminderStatus) -> &'static str {
+    match status {
+        reminders::ReminderStatus::Ready => "",
+        reminders::ReminderStatus::PermissionDenied => {
+            "Event saved, but notifications are disabled in system settings."
+        }
+        reminders::ReminderStatus::Unsupported => {
+            "Event saved, but notifications are unavailable on this device."
+        }
+    }
+}
+
 fn month_title(month: Option<(i32, u8)>) -> String {
     const NAMES: [&str; 12] = [
         "January",
@@ -1181,6 +1216,7 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
         event_handles,
         settings,
         reminder_scheduler,
+        reminder_status,
         ..
     } = &mut *state;
     let id = if editor_id > 0 {
@@ -1210,8 +1246,15 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
     *household = next_household;
     *clock = next_clock;
     *settings = next_settings;
-    reminders::reconcile_reminders(household, settings, now_ms, &mut **reminder_scheduler)
-        .map_err(|error| error.to_string())?;
+    *reminder_status = match reminders::reconcile_reminders(
+        household,
+        settings,
+        now_ms,
+        &mut **reminder_scheduler,
+    ) {
+        Ok(status) => status,
+        Err(_) => reminders::ReminderStatus::Unsupported,
+    };
     let ui_id = if editor_id > 0 {
         editor_id
     } else {
@@ -1524,9 +1567,12 @@ pub fn android_main(app: slint::android::AndroidApp) {
         .expect("Android private data directory unavailable");
     slint::android::init(app.clone()).expect("Slint Android backend failed");
     let store = Store::open(dir).expect("Android store failed");
-    build_window_with_scheduler(store, Box::new(reminders::AndroidScheduler::new(app)))
-        .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
-        .expect("app failed");
+    build_window_with_scheduler(
+        store,
+        Box::new(reminders::AndroidScheduler::new(app).expect("Android JNI setup failed")),
+    )
+    .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
+    .expect("app failed");
 }
 
 #[cfg(target_os = "ios")]

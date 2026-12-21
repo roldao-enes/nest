@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -18,7 +19,7 @@ final class ReminderBridge {
     static final String CHANNEL_ID = "nest-reminders";
     static final String ID_PREFIX = "nest-event-";
     private static final String PREFS = "nest-reminders";
-    private static final String IDS = "ids";
+    private static final String ENTRIES = "entries";
     private static final int REQUEST_NOTIFICATIONS = 9137;
     private static Activity activity;
 
@@ -55,21 +56,7 @@ final class ReminderBridge {
             throw new IllegalStateException("ReminderBridge is not initialized");
         }
         ensureChannel(activity);
-        Intent intent = new Intent(activity, ReminderReceiver.class)
-                .setAction(id)
-                .putExtra(ReminderReceiver.EXTRA_ID, id)
-                .putExtra(ReminderReceiver.EXTRA_TITLE, title);
-        PendingIntent pending = PendingIntent.getBroadcast(
-                activity,
-                id.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        AlarmManager alarms = (AlarmManager) activity.getSystemService(Context.ALARM_SERVICE);
-        if (alarms == null) {
-            throw new IllegalStateException("AlarmManager unavailable");
-        }
-        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pending);
-        remember(activity, id);
+        setAlarm(activity, id, triggerMs, title);
     }
 
     static void cancel(String id) {
@@ -91,6 +78,11 @@ final class ReminderBridge {
             pending.cancel();
         }
         forget(context, id);
+        NotificationManager manager = (NotificationManager)
+                context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(id.hashCode());
+        }
     }
 
     static void cancelAll() {
@@ -98,11 +90,43 @@ final class ReminderBridge {
             return;
         }
         Context context = activity;
-        Set<String> ids = new HashSet<>(
+        Set<String> entries = new HashSet<>(
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .getStringSet(IDS, new HashSet<>()));
-        for (String id : ids) {
-            cancel(id);
+                        .getStringSet(ENTRIES, new HashSet<>()));
+        for (String entry : entries) {
+            int separator = entry.indexOf('\t');
+            if (separator > 0) {
+                cancel(entry.substring(0, separator));
+            }
+        }
+    }
+
+    static void restore(Context context) {
+        ensureChannel(context);
+        if (Build.VERSION.SDK_INT >= 31) {
+            AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (alarms == null || !alarms.canScheduleExactAlarms()) {
+                return;
+            }
+        }
+        Set<String> entries = new HashSet<>(
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .getStringSet(ENTRIES, new HashSet<>()));
+        for (String entry : entries) {
+            String[] parts = entry.split("\\t", 3);
+            if (parts.length != 3) {
+                continue;
+            }
+            long triggerMs;
+            try {
+                triggerMs = Long.parseLong(parts[1]);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (triggerMs > System.currentTimeMillis()) {
+                setAlarm(context, parts[0], triggerMs,
+                        new String(Base64.decode(parts[2], Base64.NO_WRAP)));
+            }
         }
     }
 
@@ -118,21 +142,41 @@ final class ReminderBridge {
         }
     }
 
-    private static void remember(Context context, String id) {
-        Set<String> ids = new HashSet<>(
+    private static void remember(Context context, String id, long triggerMs, String title) {
+        Set<String> entries = new HashSet<>(
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .getStringSet(IDS, new HashSet<>()));
-        ids.add(id);
+                        .getStringSet(ENTRIES, new HashSet<>()));
+        entries.removeIf(entry -> entry.startsWith(id + "\t"));
+        entries.add(id + "\t" + triggerMs + "\t"
+                + Base64.encodeToString(title.getBytes(), Base64.NO_WRAP));
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putStringSet(IDS, ids).apply();
+                .edit().putStringSet(ENTRIES, entries).apply();
     }
 
     private static void forget(Context context, String id) {
-        Set<String> ids = new HashSet<>(
+        Set<String> entries = new HashSet<>(
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .getStringSet(IDS, new HashSet<>()));
-        ids.remove(id);
+                        .getStringSet(ENTRIES, new HashSet<>()));
+        entries.removeIf(entry -> entry.startsWith(id + "\t"));
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putStringSet(IDS, ids).apply();
+                .edit().putStringSet(ENTRIES, entries).apply();
+    }
+
+    private static void setAlarm(Context context, String id, long triggerMs, String title) {
+        Intent intent = new Intent(context, ReminderReceiver.class)
+                .setAction(id)
+                .putExtra(ReminderReceiver.EXTRA_ID, id)
+                .putExtra(ReminderReceiver.EXTRA_TITLE, title);
+        PendingIntent pending = PendingIntent.getBroadcast(
+                context,
+                id.hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarms == null) {
+            throw new IllegalStateException("AlarmManager unavailable");
+        }
+        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pending);
+        remember(context, id, triggerMs, title);
     }
 }

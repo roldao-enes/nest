@@ -5,8 +5,6 @@
 
 extern void nest_ui_foreground(void);
 
-static NSString *const NestReminderPrefix = @"nest-event-";
-
 static NSString *NestString(const char *value) {
     return value == NULL ? @"" : [NSString stringWithUTF8String:value];
 }
@@ -55,7 +53,7 @@ int nest_reminders_permission_status(void) {
     return status;
 }
 
-void nest_reminders_schedule(const char *identifier, int64_t trigger_ms, const char *title) {
+int nest_reminders_schedule(const char *identifier, int64_t trigger_ms, const char *title) {
     NSString *requestID = NestString(identifier);
     UNMutableNotificationContent *content = [UNMutableNotificationContent new];
     content.title = NestString(title);
@@ -65,34 +63,35 @@ void nest_reminders_schedule(const char *identifier, int64_t trigger_ms, const c
     NSTimeInterval delay = ((NSTimeInterval)trigger_ms / 1000.0) -
         [[NSDate date] timeIntervalSince1970];
     if (delay <= 0) {
-        return;
+        return 1;
     }
     UNTimeIntervalNotificationTrigger *trigger =
         [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:delay repeats:NO];
     UNNotificationRequest *request =
         [UNNotificationRequest requestWithIdentifier:requestID content:content trigger:trigger];
+    __block int result = 1;
+    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     [[UNUserNotificationCenter currentNotificationCenter]
-        addNotificationRequest:request withCompletionHandler:^(__unused NSError *error) {}];
+        addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+            result = error == nil ? 0 : 1;
+            dispatch_semaphore_signal(semaphore);
+        }];
+    dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+    return result;
 }
 
 void nest_reminders_cancel(const char *identifier) {
     NSString *requestID = NestString(identifier);
-    [[UNUserNotificationCenter currentNotificationCenter]
-        removePendingNotificationRequestsWithIdentifiers:@[requestID]];
+    UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+    [center removePendingNotificationRequestsWithIdentifiers:@[requestID]];
+    [center removeDeliveredNotificationsWithIdentifiers:@[requestID]];
 }
 
 void nest_reminders_cancel_all(void) {
-    [[UNUserNotificationCenter currentNotificationCenter]
-        getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *requests) {
-            NSMutableArray<NSString *> *ids = [NSMutableArray array];
-            for (UNNotificationRequest *request in requests) {
-                if ([request.identifier hasPrefix:NestReminderPrefix]) {
-                    [ids addObject:request.identifier];
-                }
-            }
-            if (ids.count > 0) {
-                [[UNUserNotificationCenter currentNotificationCenter]
-                    removePendingNotificationRequestsWithIdentifiers:ids];
-            }
-        }];
+    UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+    // Nest is the only notification producer in this app, so the SDK's
+    // synchronous remove-all calls are both safe and ordered before the next
+    // batch of requests is submitted.
+    [center removeAllPendingNotificationRequests];
+    [center removeAllDeliveredNotifications];
 }

@@ -52,33 +52,66 @@ impl ReminderScheduler for PlatformScheduler {
 }
 
 #[cfg(target_os = "android")]
-pub struct AndroidScheduler;
+#[allow(unsafe_code)]
+pub struct AndroidScheduler {
+    bridge: jni::refs::GlobalRef,
+}
 
 #[cfg(target_os = "android")]
+#[allow(unsafe_code)]
 impl AndroidScheduler {
-    pub fn new(_app: slint::android::AndroidApp) -> Self {
-        Self
+    pub fn new(app: slint::android::AndroidApp) -> Result<Self, String> {
+        let vm = jni::JavaVM::singleton().map_err(|error| error.to_string())?;
+        let bridge = vm
+            .attach_current_thread(|env| {
+                let activity_ptr = app.activity_as_ptr().cast();
+                let activity = unsafe {
+                    env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&activity_ptr)?
+                };
+                let loader = env
+                    .call_method(
+                        activity.as_ref(),
+                        "getClassLoader",
+                        "()Ljava/lang/ClassLoader;",
+                        &[],
+                    )?
+                    .l()?;
+                let class_name = env.new_string("com.nunoenes.nest.ReminderBridge")?;
+                let class_name = class_name.into();
+                let class = env
+                    .call_method(
+                        &loader,
+                        "loadClass",
+                        "(Ljava/lang/String;)Ljava/lang/Class;",
+                        &[jni::objects::JValue::Object(&class_name)],
+                    )?
+                    .l()?;
+                env.new_global_ref(class)
+            })
+            .map_err(|error| error.to_string())?;
+        Ok(Self { bridge })
     }
 
     fn call<R>(
-        f: impl for<'local> FnOnce(&mut jni::Env<'local>) -> Result<R, jni::errors::Error>,
+        &self,
+        f: impl for<'local> FnOnce(
+            &mut jni::Env<'local>,
+            jni::objects::JClass<'local>,
+        ) -> Result<R, jni::errors::Error>,
     ) -> Result<R, jni::errors::Error> {
         let vm = jni::JavaVM::singleton()?;
-        vm.attach_current_thread(f)
+        let bridge = self.bridge.as_obj().clone();
+        vm.attach_current_thread(|env| f(env, jni::objects::JClass::from(&bridge)))
     }
 }
 
 #[cfg(target_os = "android")]
+#[allow(unsafe_code)]
 impl ReminderScheduler for AndroidScheduler {
     fn request_permission(&mut self) -> ReminderStatus {
-        let result = Self::call(|env| {
-            env.call_static_method(
-                "com/nunoenes/nest/ReminderBridge",
-                "permissionStatus",
-                "()I",
-                &[],
-            )?
-            .i()
+        let result = self.call(|env, class| {
+            env.call_static_method(class, "permissionStatus", "()I", &[])?
+                .i()
         });
         match result {
             Ok(0) => ReminderStatus::Ready,
@@ -88,21 +121,21 @@ impl ReminderScheduler for AndroidScheduler {
     }
 
     fn cancel_all(&mut self) -> Result<(), ReminderError> {
-        Self::call(|env| {
-            env.call_static_method("com/nunoenes/nest/ReminderBridge", "cancelAll", "()V", &[])?;
+        self.call(|env, class| {
+            env.call_static_method(class, "cancelAll", "()V", &[])?;
             Ok(())
         })
         .map_err(|error| ReminderError::Native(error.to_string()))
     }
 
     fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError> {
-        Self::call(|env| {
+        self.call(|env, class| {
             let id = env.new_string(&request.id)?;
             let title = env.new_string(&request.title)?;
             let id = id.into();
             let title = title.into();
             env.call_static_method(
-                "com/nunoenes/nest/ReminderBridge",
+                class,
                 "schedule",
                 "(Ljava/lang/String;JLjava/lang/String;)V",
                 &[
@@ -129,7 +162,7 @@ mod ios {
             identifier: *const std::ffi::c_char,
             trigger_ms: i64,
             title: *const std::ffi::c_char,
-        );
+        ) -> i32;
         fn nest_reminders_cancel_all();
     }
 
@@ -161,10 +194,16 @@ mod ios {
                 .map_err(|error| ReminderError::Native(error.to_string()))?;
             let title = CString::new(request.title.as_str())
                 .map_err(|error| ReminderError::Native(error.to_string()))?;
-            unsafe {
-                nest_reminders_schedule(identifier.as_ptr(), request.trigger_ms, title.as_ptr());
+            let result = unsafe {
+                nest_reminders_schedule(identifier.as_ptr(), request.trigger_ms, title.as_ptr())
+            };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(ReminderError::Native(
+                    "iOS notification scheduling failed".to_string(),
+                ))
             }
-            Ok(())
         }
     }
 }
@@ -181,11 +220,6 @@ pub fn reconcile_reminders(
     let live_events: Vec<_> = household.live_events();
     let live_ids: BTreeSet<_> = live_events.iter().map(|(id, _)| *id).collect();
     settings.reminders.retain(|id, _| live_ids.contains(id));
-
-    let status = scheduler.request_permission();
-    if status != ReminderStatus::Ready {
-        return Ok(status);
-    }
 
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
     let horizon = now.saturating_add(HORIZON_MS);
@@ -227,6 +261,13 @@ pub fn reconcile_reminders(
     desired.sort_by(|a, b| (a.trigger_ms, &a.id).cmp(&(b.trigger_ms, &b.id)));
     desired.truncate(MAX_PENDING);
     scheduler.cancel_all()?;
+    if desired.is_empty() {
+        return Ok(ReminderStatus::Ready);
+    }
+    let status = scheduler.request_permission();
+    if status != ReminderStatus::Ready {
+        return Ok(status);
+    }
     for request in &desired {
         scheduler.schedule(request)?;
     }
@@ -466,6 +507,10 @@ mod tests {
             reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap(),
             ReminderStatus::PermissionDenied
         );
+        assert!(matches!(
+            scheduler.operations.as_slice(),
+            [Operation::CancelAll]
+        ));
         scheduler.status = ReminderStatus::Ready;
         assert_eq!(
             reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap(),
