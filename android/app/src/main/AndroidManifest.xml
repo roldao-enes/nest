@@ -3,9 +3,12 @@
     <!-- Sync with the household hub on the home network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:icon="@mipmap/ic_launcher" android:label="Nest" android:hasCode="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application android:icon="@mipmap/ic_launcher" android:label="Nest" android:hasCode="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".NestActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="nest_ui" />
@@ -14,5 +17,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ReminderBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

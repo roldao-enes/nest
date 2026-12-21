@@ -3,8 +3,8 @@
 ## The normal way (no manual steps)
 
 1. Work on a branch; commit with [Conventional Commits](https://www.conventionalcommits.org).
-2. Open a PR. CI checks formatting, clippy, tests and licences on Linux, macOS and Windows, and
-   attaches installers as downloadable artifacts so you can try them before merging.
+2. Open a PR. Mobile CI checks formatting, clippy, tests and licences, and attaches Android and
+   iOS build artifacts so you can try them before merging.
 3. Merge to `main`. The **Release** workflow computes the next version from the commits:
 
    | Commits since last release | Version |
@@ -14,13 +14,12 @@
    | `fix:` | PATCH |
    | only `docs`, `chore`, `ci`, `test`, `refactor`, ... | no release |
 
-4. It commits `chore(release): vX.Y.Z`, tags it, and the **Desktop** workflow builds and publishes
-   a GitHub Release containing: `.dmg` and `.zip` (macOS, Apple silicon + Intel), `.deb`
-   and `SHA256SUMS`.
+4. It commits `chore(release): vX.Y.Z`, tags it, and the **Mobile** workflow builds and publishes
+   a GitHub Release containing the Android APK, unsigned iOS app bundle, and `SHA256SUMS`.
 
 Every merge to `main` (even one that triggers no release) also publishes a `v<version>-build.<n>`
-**pre-release** with the same installers, so there is always something downloadable to try. Those
-are marked pre-release and never count as the project's latest release or as a version.
+**pre-release** with the Android APK, unsigned iOS app bundle, and `SHA256SUMS`. Those are marked
+pre-release and never count as the project's latest release or as a version.
 
 Preview the next version any time: `./dev version`. How the packages are built and tested:
 [packaging.md](packaging.md).
@@ -29,10 +28,8 @@ Preview the next version any time: `./dev version`. How the packages are built a
 
 | Deliverable | Command | Output |
 |---|---|---|
-| This OS's installer | `./dev package` | `dist/<platform>/` |
-| Ubuntu `.deb` from a Mac | `./dev linux` (Docker) | `dist/linux-*/` |
 | Android APK | `./dev android` | `dist/android/` |
-| iOS | `./dev ios` | Xcode project; `./dev ios build` for a CLI build |
+| iOS app bundle | `./dev ios build` | `dist/ios/Nest.app` |
 
 `./dev doctor` lists what your machine is missing and the exact command to install each piece.
 
@@ -43,10 +40,8 @@ Preview the next version any time: `./dev version`. How the packages are built a
 - Run `./dev hooks` once per clone to reject non-conventional commit messages locally.
 
 ## Not automated yet (needs your accounts)
-- **macOS notarisation / Windows signing**: packages are ad-hoc signed / unsigned, so first launch
-  shows an OS warning (macOS: right-click > Open). Set `MACOS_SIGN_IDENTITY` for a Developer ID build.
-- **Android in CI and store upload**: build locally with `./dev android`. Uploads need a Play Console
-  keystore; add it as a repository secret and a workflow when you are ready.
-- **iOS in CI and store upload**: build locally with `./dev ios`. Uploads need an Apple developer
-  team; add it as repository secrets and a workflow when you are ready.
+- **Android store upload**: releases contain an unsigned APK. Uploads need a Play Console keystore;
+  add it as a repository secret and extend the Mobile workflow when ready.
+- **iOS signing and store upload**: CI produces an unsigned app bundle. Uploads need an Apple
+  developer team and signing secrets; extend the Mobile workflow when ready.
 - **In-app updates**: not included. Installers are replaced by installing the new release.

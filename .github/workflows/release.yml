@@ -1,10 +1,10 @@
 # On every push to main: work out the next version from the Conventional Commits since the last
 # release (fix -> PATCH, feat -> MINOR, breaking -> MAJOR; docs/chore/ci/... -> no release), commit
-# the bump, tag it, and start the Desktop workflow on the tag, which builds and publishes.
+# the bump, tag it, and start the Mobile workflow on the tag, which builds and publishes.
 #
 # Works with no setup. Optional hardening: if main is protected by a ruleset that blocks
 # github-actions[bot], add a deploy key with write access (on the bypass list) as the secret
-# RELEASE_DEPLOY_KEY; the tag push then starts the Desktop workflow by itself.
+# RELEASE_DEPLOY_KEY; the tag push then starts the Mobile workflow by itself.
 name: Release
 
 on:
@@ -48,5 +48,5 @@ jobs:
           git push --atomic origin HEAD:main "v$version"
           # Pushes made with GITHUB_TOKEN do not start workflows; a deploy-key push does.
           if [[ -z "${DEPLOY_KEY:-}" ]]; then
-            gh workflow run desktop.yml --ref "v$version"
+          gh workflow run mobile.yml --ref "v$version"
           fi

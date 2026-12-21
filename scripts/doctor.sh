@@ -23,7 +23,7 @@ echo "Android"
 [ -n "${ANDROID_NDK_ROOT:-}" ] && ok "ANDROID_NDK_ROOT" || no ANDROID_NDK_ROOT "install the NDK via Android Studio, then export it"
 [ -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platforms/android-36" ] && ok "SDK platform 36" || no "SDK platform 36" "sdkmanager 'platforms;android-36'"
 target aarch64-linux-android && ok "rust target" || no "rust target" "rustup target add aarch64-linux-android"
-have gradle && ok gradle || no gradle "install Gradle 9 (brew install gradle)"
+  have gradle && ok gradle || no gradle "install Gradle 9.1 (brew install gradle)"
 
 echo "iOS"
 if [ "$(uname -s)" = Darwin ]; then

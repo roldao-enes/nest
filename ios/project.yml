@@ -8,6 +8,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources/main.c
+      - path: Sources/ReminderBridge.m
       - path: Sources/Assets.xcassets
     info:
       path: Sources/Info.plist
@@ -24,5 +25,8 @@ targets:
           set -eu
           export PATH="$HOME/.cargo/bin:$PATH"
           cd "${SRCROOT}/.."
-          cargo build --release --locked -p nest-ui --lib --target aarch64-apple-ios
+          RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-undefined -C link-arg=dynamic_lookup" \
+            cargo rustc --release --locked -p nest-ui --lib --target aarch64-apple-ios \
+              --crate-type staticlib
+          test -f target/aarch64-apple-ios/release/libnest_ui.a
         basedOnDependencyAnalysis: false

@@ -34,7 +34,7 @@ every push to `main` the `Release` workflow looks at the commits since the last 
 
 The highest level wins. When there is a release, the workflow sets the version in every
 `crates/*/Cargo.toml` and in `Cargo.lock`, commits `chore(release): vX.Y.Z`, tags it and starts the
-Desktop workflow on the tag, which builds and publishes it (see `docs/releasing.md`).
+Mobile workflow on the tag, which builds and publishes it (see `docs/releasing.md`).
 
 Preview the next version locally with `scripts/release/next-version.sh` (prints nothing if no
 release is due).

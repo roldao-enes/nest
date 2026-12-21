@@ -123,6 +123,7 @@ export component MainWindow inherits Window {
     in-out property <string> editor-start: "";
     in-out property <string> editor-end: "";
     in-out property <bool> editor-all-day: false;
+    in-out property <int> editor-reminder: 0;
     in-out property <string> editor-notes: "";
     in-out property <string> editor-location: "";
     in-out property <int> editor-recurrence: 0;
@@ -396,6 +397,7 @@ export component MainWindow inherits Window {
             editor-start <=> root.editor-start;
             editor-end <=> root.editor-end;
             editor-all-day <=> root.editor-all-day;
+            editor-reminder <=> root.editor-reminder;
             editor-notes <=> root.editor-notes;
             editor-location <=> root.editor-location;
             editor-recurrence <=> root.editor-recurrence;

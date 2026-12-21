@@ -106,6 +106,7 @@ mod tests {
             key_hex: key_hex.into(),
             last_sync_ms: None,
             last_stamp: None,
+            reminders: std::collections::BTreeMap::new(),
         }
     }
 

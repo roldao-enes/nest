@@ -225,6 +225,26 @@ fn overview_screen_and_navigation() {
 }
 
 #[test]
+fn event_editor_reminder_defaults_to_disabled_and_all_day_clears_it() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.invoke_new_event();
+    assert_eq!(ui.get_editor_reminder(), 0);
+    ui.set_editor_title("Reminder test".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.set_editor_reminder(2);
+    ui.set_editor_all_day(true);
+    ui.invoke_save_event();
+
+    assert_eq!(ui.get_error_text().as_str(), "");
+    let settings = Store::open(dir.path()).unwrap().load_settings().unwrap();
+    assert!(settings.reminders.is_empty());
+}
+
+#[test]
 fn overview_keeps_first_items_in_mobile_viewport() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
@@ -1120,6 +1140,7 @@ fn paired_settings(addr: &str) -> Settings {
         key_hex: "aa".repeat(32),
         last_sync_ms: None,
         last_stamp: None,
+        reminders: std::collections::BTreeMap::new(),
     }
 }
 

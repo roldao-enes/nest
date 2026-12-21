@@ -1,0 +1,143 @@
+# Check and build the Android and iOS targets; Nest does not ship desktop packages.
+name: Mobile
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: ./scripts/ci/linux-deps.sh
+      - run: ./scripts/ci/check-spdx.sh
+      - run: ./scripts/ci/check-branding.sh
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked 2>&1 | tee test.log || status=$?
+          details="$(grep -E -A6 "^test .* FAILED|panicked at|^error(\[|:)" test.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", substr($0, 1, 300)}' || true)"
+          if [ -n "$details" ]; then echo "::error title=cargo test::${details}"; fi
+          exit "${status:-0}"
+
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
+  android:
+    name: Android APK
+    needs: [check, licenses]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - name: Android SDK and NDK
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - run: ./dev android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-android
+          path: dist/android/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS app
+    needs: [check, licenses]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - run: ./dev ios build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-ios
+          path: dist/ios/*.app
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish release
+    needs: [check, licenses, android, ios]
+    if: ${{ needs.check.result == 'success' && needs.licenses.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: artifacts
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          source scripts/lib.sh
+          mapfile -t files < <(find artifacts -type f | sort)
+          (cd artifacts && find . -type f -print0 | sort -z | xargs -0 sha256sum) | sed 's# \./[^/]*/# #' > SHA256SUMS
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+            if [[ "$tag" != "v${APP_VERSION}" ]]; then
+              echo "::error::The tag $tag does not match the app version $APP_VERSION."
+              exit 1
+            fi
+            gh release create "$tag" "${files[@]}" SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --title "$tag" --generate-notes --latest
+          else
+            tag="v${APP_VERSION}-build.${GITHUB_RUN_NUMBER}"
+            gh release create "$tag" "${files[@]}" SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$tag" --generate-notes --prerelease
+          fi
