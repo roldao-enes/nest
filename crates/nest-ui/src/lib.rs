@@ -996,7 +996,13 @@ fn refresh_overview(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
             events: slint::ModelRc::new(slint::VecModel::from(day.events)),
         })
         .collect();
+    let sections: Vec<OverviewDayData> = days
+        .iter()
+        .filter(|day| slint::Model::row_count(&day.events) > 0)
+        .cloned()
+        .collect();
     ui.set_overview_days(slint::ModelRc::new(slint::VecModel::from(days)));
+    ui.set_overview_sections(slint::ModelRc::new(slint::VecModel::from(sections)));
     ui.set_overview_tasks(slint::ModelRc::new(slint::VecModel::from(tasks)));
     ui.set_overview_has_events(has_events);
 }

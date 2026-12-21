@@ -195,6 +195,57 @@ fn overview_screen_and_navigation() {
 }
 
 #[test]
+fn overview_keeps_first_items_in_mobile_viewport() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 640.0));
+    ui.set_zone("UTC".into());
+    ui.set_today("2027-05-09".into());
+    ui.invoke_date_refresh("2027-05-10".into());
+
+    for (title, start, end) in [
+        ("Dentist", "2027-05-10 09:00", "2027-05-10 10:00"),
+        ("Dinner", "2027-05-10 18:00", "2027-05-10 19:00"),
+        ("Partner event", "2027-05-11 10:00", "2027-05-11 11:00"),
+    ] {
+        ui.invoke_new_event();
+        ui.set_editor_title(title.into());
+        ui.set_editor_start(start.into());
+        ui.set_editor_end(end.into());
+        ui.invoke_save_event();
+    }
+    for (title, due) in [("Buy groceries", "2027-05-11"), ("Take out bins", "")] {
+        ui.invoke_new_task();
+        ui.set_task_editor_title(title.into());
+        ui.set_task_editor_due(due.into());
+        ui.invoke_save_task();
+    }
+
+    let event_id = ui
+        .get_overview_days()
+        .iter()
+        .flat_map(|day| day.events.iter().map(|event| event.id).collect::<Vec<_>>())
+        .next()
+        .expect("overview event id");
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})")
+    ));
+    assert!(has_accessible_label(&ui, "Open tasks"));
+    let task_id = ui
+        .get_overview_tasks()
+        .iter()
+        .next()
+        .expect("first open task")
+        .id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Complete Buy groceries (task {task_id})")
+    ));
+}
+
+#[test]
 fn overview_rolls_over_at_midnight() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();

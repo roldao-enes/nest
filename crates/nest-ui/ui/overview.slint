@@ -6,7 +6,7 @@ import { ErrorBanner, PageTitle, SectionTitle, Theme } from "theme.slint";
 
 // Seven-day household at-a-glance: upcoming events grouped by day plus open tasks.
 export component OverviewScreen inherits Rectangle {
-    in property <[OverviewDayData]> overview-days;
+    in property <[OverviewDayData]> overview-sections;
     in property <[TaskRow]> overview-tasks;
     in property <bool> has-upcoming-events: false;
     in property <string> error-text: "";
@@ -29,7 +29,7 @@ export component OverviewScreen inherits Rectangle {
                 text: "Overview";
             }
 
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
@@ -53,8 +53,7 @@ export component OverviewScreen inherits Rectangle {
                 }
             }
 
-            for day in root.overview-days : VerticalBox {
-                visible: day.events.length > 0;
+            for day in root.overview-sections : VerticalBox {
                 spacing: Theme.space-sm;
                 alignment: start;
 
@@ -157,8 +156,7 @@ export component OverviewScreen inherits Rectangle {
                             color: Theme.text;
                             overflow: elide;
                         }
-                        Text {
-                            visible: row.due != "" || row.assignee != "";
+                        if row.due != "" || row.assignee != "" : Text {
                             text: row.due != "" && row.assignee != ""
                                 ? row.due + " · " + row.assignee
                                 : (row.due != "" ? row.due : row.assignee);

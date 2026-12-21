@@ -34,6 +34,7 @@ export component MainWindow inherits Window {
     in-out property <[DayCell]> month-days;
     in-out property <[EventRow]> day-events;
     in-out property <[OverviewDayData]> overview-days;
+    in-out property <[OverviewDayData]> overview-sections;
     in-out property <[TaskRow]> overview-tasks;
     in-out property <bool> overview-has-events: false;
     in-out property <bool> editor-open: false;
@@ -157,7 +158,7 @@ export component MainWindow inherits Window {
                     y: 0;
                     width: parent.width;
                     height: parent.height;
-                    overview-days: root.overview-days;
+                    overview-sections: root.overview-sections;
                     overview-tasks: root.overview-tasks;
                     has-upcoming-events: root.overview-has-events;
                     error-text: root.error-text;
