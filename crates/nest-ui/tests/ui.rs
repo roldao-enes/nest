@@ -137,8 +137,19 @@ fn editors_progressively_disclose_optional_fields() {
     ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
 
     ui.invoke_new_event();
-    for label in ["Title", "Start", "End", "All day", "More details", "Save", "Cancel"] {
-        assert!(has_accessible_label(&ui, label), "missing event label {label:?}");
+    for label in [
+        "Title",
+        "Start",
+        "End",
+        "All day",
+        "More details",
+        "Save",
+        "Cancel",
+    ] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing event label {label:?}"
+        );
     }
     for label in ["Location", "Notes", "Repeats"] {
         assert!(
@@ -164,7 +175,10 @@ fn editors_progressively_disclose_optional_fields() {
     tasks_tab.invoke_accessible_default_action();
     ui.invoke_new_task();
     for label in ["Title", "Done", "More details", "Save", "Cancel"] {
-        assert!(has_accessible_label(&ui, label), "missing task label {label:?}");
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing task label {label:?}"
+        );
     }
     for label in ["Notes", "Due date", "Assignee"] {
         assert!(
@@ -181,6 +195,53 @@ fn editors_progressively_disclose_optional_fields() {
             has_accessible_label(&ui, label),
             "missing expanded task field {label:?}"
         );
+    }
+}
+
+#[test]
+fn settings_and_task_actions_are_clear() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    assert!(has_accessible_label(&ui, "Add task"));
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.invoke_save_task();
+    let task_id = ui
+        .get_task_rows()
+        .iter()
+        .find(|row| row.title.as_str() == "Buy milk")
+        .expect("saved task")
+        .id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {task_id})")
+    ));
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Delete Buy milk (task {task_id})")
+    ));
+
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .next()
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+    for label in [
+        "Household",
+        "Connect to home hub",
+        "Sync status",
+        "Save",
+        "Hostname or IP and port, e.g. 192.168.1.10:7777",
+        "64 hex characters",
+        "Never synced",
+    ] {
+        assert!(has_accessible_label(&ui, label), "missing label {label:?}");
     }
 }
 

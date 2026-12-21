@@ -114,14 +114,14 @@ export component TasksScreen inherits Rectangle {
                     }
 
                     Button {
-                        text: "Edit";
+                        text: Theme.icon-edit;
                         accessible-label: "Edit " + row.title + " (task " + row.id + ")";
                         width: 56px;
                         height: 48px;
                         clicked => { root.edit-task(row.id); }
                     }
                     Button {
-                        text: "Delete";
+                        text: Theme.icon-delete;
                         accessible-label: "Delete " + row.title + " (task " + row.id + ")";
                         width: 68px;
                         height: 48px;
