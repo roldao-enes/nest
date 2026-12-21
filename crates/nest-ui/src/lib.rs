@@ -14,7 +14,10 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static FOREGROUND_PENDING: AtomicBool = AtomicBool::new(false);
 
 slint::include_modules!();
 
@@ -47,6 +50,7 @@ struct AppState {
     task_handles: Vec<RecordId>,
     editing_event_times: Option<(i64, i64)>,
     reminder_scheduler: Box<dyn reminders::ReminderScheduler>,
+    foreground_timer: slint::Timer,
 }
 
 /// The worker thread's hand-off to the UI thread: whether a sync is running and its finished
@@ -73,8 +77,28 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         task_handles: Vec::new(),
         editing_event_times: None,
         reminder_scheduler: Box::new(reminders::PlatformScheduler),
+        foreground_timer: slint::Timer::default(),
     }));
     let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
+
+    {
+        let state_weak = Rc::downgrade(&state);
+        let ui_weak = ui.as_weak();
+        state.borrow_mut().foreground_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(250),
+            move || {
+                if !FOREGROUND_PENDING.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                let (Some(state), Some(ui)) = (state_weak.upgrade(), ui_weak.upgrade()) else {
+                    return;
+                };
+                reconcile_state_reminders(&state);
+                ui.set_error_text("".into());
+            },
+        );
+    }
 
     {
         let state = state.borrow();
@@ -103,6 +127,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
     refresh_calendar(&ui, &state);
     refresh_tasks(&ui, &state);
     refresh_overview(&ui, &state);
+    reconcile_state_reminders(&state);
 
     let weak = ui.as_weak();
     ui.on_save_settings({
@@ -631,6 +656,22 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
     Ok(ui)
 }
 
+fn reconcile_state_reminders(state: &Rc<RefCell<AppState>>) {
+    let mut state = state.borrow_mut();
+    let AppState {
+        household,
+        settings,
+        reminder_scheduler,
+        ..
+    } = &mut *state;
+    let _ = reminders::reconcile_reminders(
+        household,
+        settings,
+        now_ms(),
+        &mut **reminder_scheduler,
+    );
+}
+
 /// The status shown while the worker is talking to the hub.
 const SYNCING: &str = "Syncing…";
 
@@ -718,6 +759,7 @@ fn apply_sync_result(
 
     match outcome {
         Ok(()) => {
+            reconcile_state_reminders(state);
             refresh_calendar(ui, state);
             refresh_tasks(ui, state);
             refresh_overview(ui, state);
@@ -1451,6 +1493,13 @@ pub fn desktop_data_dir() -> PathBuf {
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub fn run_desktop() -> Result<(), Error> {
     run(desktop_data_dir())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn nest_ui_foreground() {
+    FOREGROUND_PENDING.store(true, Ordering::Release);
 }
 
 #[cfg(target_os = "android")]

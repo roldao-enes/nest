@@ -14,8 +14,9 @@ pub struct ReminderRequest {
     pub title: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReminderStatus {
+    #[default]
     Ready,
     PermissionDenied,
     Unsupported,
@@ -131,6 +132,7 @@ struct RecordingScheduler {
     scheduled: Vec<ReminderRequest>,
     operations: Vec<Operation>,
     fail: bool,
+    status: ReminderStatus,
 }
 
 #[cfg(test)]
@@ -143,7 +145,7 @@ enum Operation {
 #[cfg(test)]
 impl ReminderScheduler for RecordingScheduler {
     fn request_permission(&mut self) -> ReminderStatus {
-        ReminderStatus::Ready
+        self.status
     }
 
     fn cancel_all(&mut self) -> Result<(), ReminderError> {
@@ -332,6 +334,29 @@ mod tests {
         let result = reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler);
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn permission_denial_can_be_retried_on_foreground_reconciliation() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(id, event(now + 3_600_000, false, None));
+        let mut settings = settings_with(id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler {
+            status: ReminderStatus::PermissionDenied,
+            ..RecordingScheduler::default()
+        };
+
+        assert_eq!(
+            reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap(),
+            ReminderStatus::PermissionDenied
+        );
+        scheduler.status = ReminderStatus::Ready;
+        assert_eq!(
+            reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap(),
+            ReminderStatus::Ready
+        );
+        assert_eq!(scheduler.scheduled.len(), 1);
     }
 
     fn event(start_ms: i64, all_day: bool, recurrence: Option<nest_core::recurrence::Recurrence>) -> EventDraft {
