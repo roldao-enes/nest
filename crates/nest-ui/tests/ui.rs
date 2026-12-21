@@ -1478,3 +1478,67 @@ fn repeated_rows_have_unique_accessible_actions_and_task_checkbox_works() {
         ));
     }
 }
+
+#[test]
+fn shell_controls_meet_touch_target() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 640.0));
+
+    let refresh = ElementHandle::find_by_accessible_label(&ui, "Refresh sync")
+        .next()
+        .expect("refresh button");
+    let size = refresh.size();
+    assert!(
+        size.width >= 48.0 && size.height >= 48.0,
+        "refresh is {}x{}",
+        size.width,
+        size.height
+    );
+
+    for label in ["Overview", "Calendar", "Tasks", "Settings"] {
+        let tab = ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+            .unwrap_or_else(|| panic!("missing {label} tab"));
+        assert!(tab.size().height >= 48.0, "{label} tab is too short");
+    }
+}
+
+#[test]
+fn calendar_controls_meet_touch_target() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 640.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+
+    for label in ["Previous month", "Next month"] {
+        let button = ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+            .unwrap_or_else(|| panic!("missing {label}"));
+        let size = button.size();
+        assert!(
+            size.width >= 48.0 && size.height >= 48.0,
+            "{label} is {}x{}",
+            size.width,
+            size.height
+        );
+    }
+
+    let cell = ElementHandle::find_by_accessible_label(&ui, "2027-05-10")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("day cell");
+    let size = cell.size();
+    assert!(
+        size.width >= 48.0 && size.height >= 48.0,
+        "day cell is {}x{}",
+        size.width,
+        size.height
+    );
+}

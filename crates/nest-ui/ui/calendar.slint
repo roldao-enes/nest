@@ -52,7 +52,7 @@ export component CalendarScreen inherits Rectangle {
             }
 
             HorizontalBox {
-                height: 40px;
+                height: Theme.touch-target;
                 spacing: Theme.space-sm;
 
                 Button {
@@ -60,8 +60,8 @@ export component CalendarScreen inherits Rectangle {
                     icon-size: Theme.icon-size-sm;
                     colorize-icon: true;
                     accessible-label: "Previous month";
-                    width: 40px;
-                    height: 40px;
+                    width: Theme.touch-target;
+                    height: Theme.touch-target;
                     clicked => { root.shift-month(-1); }
                 }
                 Text {
@@ -78,8 +78,8 @@ export component CalendarScreen inherits Rectangle {
                     icon-size: Theme.icon-size-sm;
                     colorize-icon: true;
                     accessible-label: "Next month";
-                    width: 40px;
-                    height: 40px;
+                    width: Theme.touch-target;
+                    height: Theme.touch-target;
                     clicked => { root.shift-month(1); }
                 }
             }
@@ -146,15 +146,17 @@ export component CalendarScreen inherits Rectangle {
 
             VerticalBox {
                 spacing: 0px;
+                padding: 0px;
 
                 for row in 6 : HorizontalBox {
-                    height: 40px;
+                    height: Theme.touch-target;
                     spacing: 0px;
+                    padding: 0px;
 
                     for col in 7 : Rectangle {
                         property <int> cell-index: row * 7 + col;
 
-                        height: 40px;
+                        height: Theme.touch-target;
                         horizontal-stretch: 1;
                         background: transparent;
 

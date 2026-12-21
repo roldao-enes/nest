@@ -13,8 +13,13 @@ component Tab inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     in property <bool> active: false;
+    out property <bool> has-focus: focus-scope.has-focus;
     callback activated();
 
+    forward-focus: focus-scope;
+    border-width: root.has-focus ? Theme.focus-ring-width : 0px;
+    border-color: Theme.accent;
+    border-radius: Theme.radius-sm;
     background: touch.pressed ? Theme.accent-soft : (touch.has-hover ? Theme.surface-muted : transparent);
 
     VerticalLayout {
@@ -63,6 +68,19 @@ component Tab inherits Rectangle {
         accessible-label: root.label;
         accessible-action-default => { root.activated(); }
         clicked => { root.activated(); }
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        width: 0; // Do not react on clicks
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                touch.clicked();
+                return accept;
+            }
+            return reject;
+        }
     }
 }
 
@@ -150,7 +168,7 @@ export component MainWindow inherits Window {
         padding: 0px;
 
         Rectangle {
-            height: 52px;
+            height: 56px;
             background: Theme.surface;
 
             HorizontalBox {
@@ -180,8 +198,8 @@ export component MainWindow inherits Window {
                 IconButton {
                     icon: Icons.refresh;
                     label: "Refresh sync";
-                    width: 44px;
-                    height: 44px;
+                    width: Theme.touch-target;
+                    height: Theme.touch-target;
                     enabled: root.sync-status != "Syncing…";
                     clicked => { root.sync-now(); }
                 }
