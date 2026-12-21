@@ -34,7 +34,6 @@ int nest_reminders_permission_status(void) {
                     status = 0;
                     break;
                 case UNAuthorizationStatusDenied:
-                case UNAuthorizationStatusRestricted:
                     status = 1;
                     break;
                 case UNAuthorizationStatusNotDetermined:
