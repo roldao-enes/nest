@@ -22,7 +22,6 @@ export component CalendarScreen inherits Rectangle {
     in property <int> month-start-offset: 0;
     in property <string> selected-day: "";
     in property <[DayCell]> month-days;
-    in property <[DayCell]> week-days;
     in property <[EventRow]> day-events;
     in property <string> error-text: "";
 
@@ -191,50 +190,6 @@ export component CalendarScreen inherits Rectangle {
                                 clicked => { root.select-day(cell-data.date); }
                             }
                         }
-                    }
-                }
-            }
-
-            HorizontalBox {
-                height: 56px;
-                spacing: Theme.space-xs;
-
-                for cell in root.week-days : Rectangle {
-                    height: 56px;
-                    horizontal-stretch: 1;
-                    background: cell.date == root.selected-day ? Theme.accent : Theme.surface;
-                    border-width: cell.date == root.selected-day ? 0px : 1px;
-                    border-color: Theme.border;
-                    border-radius: Theme.radius-sm;
-
-                    VerticalBox {
-                        alignment: center;
-                        spacing: 2px;
-
-                        Text {
-                            text: cell.day;
-                            font-size: 15px;
-                            color: cell.date == root.selected-day
-                                ? Theme.accent-text
-                                : Theme.text;
-                            horizontal-alignment: center;
-                        }
-                        Rectangle {
-                            width: 5px;
-                            height: 5px;
-                            border-radius: 2.5px;
-                            background: cell.has-events
-                                ? (cell.date == root.selected-day
-                                    ? Theme.accent-text
-                                    : Theme.accent)
-                                : transparent;
-                        }
-                    }
-
-                    TouchArea {
-                        accessible-role: button;
-                        accessible-label: cell.date;
-                        clicked => { root.select-day(cell.date); }
                     }
                 }
             }

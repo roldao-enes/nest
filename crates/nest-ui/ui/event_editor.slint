@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
-import { ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
+import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
 
 // Full-screen form for creating and editing one event.
 export component EventEditor inherits Rectangle {
@@ -156,7 +156,7 @@ export component EventEditor inherits Rectangle {
                 text: root.error-text;
             }
 
-            if root.editor-id > 0 : Button {
+            if root.editor-id > 0 : DestructiveButton {
                 text: Theme.icon-delete + "  Delete";
                 accessible-label: "Delete event";
                 height: 48px;

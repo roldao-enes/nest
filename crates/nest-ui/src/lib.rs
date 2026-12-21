@@ -812,7 +812,7 @@ fn month_start_offset_for(year: i32, month: u8) -> i32 {
     }
 }
 
-/// Recomputes the month grid, week strip and selected-day list from the UI's zone and dates.
+/// Recomputes the month grid and selected-day list from the UI's zone and dates.
 fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let zone = ui.get_zone().to_string();
     let view_month = ui.get_view_month().to_string();
@@ -823,26 +823,21 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         Some((year, month)) => month_start_offset_for(year, month),
         None => 0,
     };
-    let (month_days, week_days, day_events) = {
+    let (month_days, day_events) = {
         let state = state.borrow();
         let month_days = match month {
             Some((year, month)) => viewmodel::month_cells(&state.household, year, month, &zone),
-            None => Vec::new(),
-        };
-        let week_days = match selected {
-            Some(day) => viewmodel::week_days(&state.household, day, &zone),
             None => Vec::new(),
         };
         let day_events = match selected {
             Some(day) => viewmodel::events_for_day(&state.household, day, &zone),
             None => Vec::new(),
         };
-        (month_days, week_days, day_events)
+        (month_days, day_events)
     };
     ui.set_month_title(month_title(month).into());
     ui.set_month_start_offset(month_start_offset);
     ui.set_month_days(slint::ModelRc::new(slint::VecModel::from(month_days)));
-    ui.set_week_days(slint::ModelRc::new(slint::VecModel::from(week_days)));
     ui.set_day_events(slint::ModelRc::new(slint::VecModel::from(day_events)));
 }
 

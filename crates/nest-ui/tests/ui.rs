@@ -28,6 +28,10 @@ fn has_accessible_label(ui: &nest_ui::MainWindow, label: &str) -> bool {
         .is_some()
 }
 
+fn accessible_label_count(ui: &nest_ui::MainWindow, label: &str) -> usize {
+    ElementHandle::find_by_accessible_label(ui, label).count()
+}
+
 fn day_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
     ui.get_day_events()
         .iter()
@@ -98,6 +102,7 @@ fn calendar_uses_month_grid_and_selected_day_agenda() {
     ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
     ui.set_zone("UTC".into());
     ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(accessible_label_count(&ui, "2027-05-10"), 1);
 
     for label in ["Previous month", "Next month", "Add event"] {
         assert!(

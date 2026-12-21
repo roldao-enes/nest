@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Palette } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
 
 // Shared semantic design tokens and small presentational components.
 // Screens must take colors, spacing and radii from here rather than hardcoding them.
@@ -94,5 +94,31 @@ export component ErrorBanner inherits Rectangle {
             wrap: word-wrap;
             horizontal-stretch: 1;
         }
+    }
+}
+
+export component DestructiveButton inherits Rectangle {
+    in property <string> text: "";
+    callback clicked();
+    accessible-role: button;
+    background: Theme.danger-surface;
+    border-width: 1px;
+    border-color: Theme.danger;
+    border-radius: Theme.radius-sm;
+
+    Text {
+        text: root.text;
+        color: Theme.danger;
+        font-size: Theme.body-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    TouchArea {
+        accessible-role: button;
+        accessible-label: root.accessible-label;
+        clicked => { root.clicked(); }
     }
 }
