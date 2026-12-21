@@ -35,18 +35,13 @@ export component TasksScreen inherits Rectangle {
                 text: root.error-text;
             }
 
-            HorizontalBox {
-                height: Theme.touch-target;
-                alignment: center;
-                padding: 0px;
-
-                PrimaryButton {
-                    icon: Icons.add;
-                    icon-size: Theme.icon-size-sm;
-                    text: "Add task";
-                    height: 48px;
-                    clicked => { root.new-task(); }
-                }
+            PrimaryButton {
+                icon: Icons.add;
+                icon-size: Theme.icon-size-sm;
+                text: "Add task";
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.new-task(); }
             }
 
             VerticalBox {

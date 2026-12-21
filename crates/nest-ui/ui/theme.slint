@@ -191,12 +191,20 @@ export component PrimaryButton inherits Rectangle {
         padding-right: Theme.space-lg;
         spacing: Theme.space-xs;
 
-        if root.icon.width > 0 && root.icon.height > 0 : Image {
-            source: root.icon;
+        if root.icon.width > 0 && root.icon.height > 0 : Rectangle {
             width: root.icon-size;
             height: root.icon-size;
-            colorize: Theme.accent-text;
             accessible-role: none;
+
+            Image {
+                source: root.icon;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                colorize: Theme.accent-text;
+                accessible-role: none;
+            }
         }
 
         Text {
