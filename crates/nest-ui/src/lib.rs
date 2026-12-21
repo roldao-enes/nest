@@ -5,7 +5,7 @@
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
-use nest_core::Store;
+use nest_core::{ReminderOffset, Store};
 use nest_core::clock::Clock;
 use nest_core::model::{EventDraft, Person, RecordId, TaskDraft};
 use nest_core::recurrence::{Frequency, Recurrence};
@@ -46,6 +46,7 @@ struct AppState {
     event_handles: Vec<RecordId>,
     task_handles: Vec<RecordId>,
     editing_event_times: Option<(i64, i64)>,
+    reminder_scheduler: Box<dyn reminders::ReminderScheduler>,
 }
 
 /// The worker thread's hand-off to the UI thread: whether a sync is running and its finished
@@ -71,6 +72,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         event_handles: Vec::new(),
         task_handles: Vec::new(),
         editing_event_times: None,
+        reminder_scheduler: Box::new(reminders::PlatformScheduler),
     }));
     let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
 
@@ -193,6 +195,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
             ui.set_editor_start(format!("{date} 09:00").into());
             ui.set_editor_end(format!("{date} 10:00").into());
             ui.set_editor_all_day(false);
+            ui.set_editor_reminder(0);
             ui.set_editor_notes("".into());
             ui.set_editor_location("".into());
             ui.set_editor_recurrence(0);
@@ -259,6 +262,14 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
             ui.set_editor_start(start.into());
             ui.set_editor_end(end.into());
             ui.set_editor_all_day(draft.all_day);
+            ui.set_editor_reminder(
+                state
+                    .borrow()
+                    .settings
+                    .reminder(record_id)
+                    .map(reminder_choice)
+                    .unwrap_or(0),
+            );
             ui.set_editor_notes(draft.notes.into());
             ui.set_editor_location(draft.location.into());
             ui.set_editor_recurrence(recurrence);
@@ -305,6 +316,8 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     store,
                     household,
                     clock,
+                    settings,
+                    reminder_scheduler,
                     ..
                 } = &mut *state;
                 let mut next_household = household.clone();
@@ -313,8 +326,21 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 store
                     .save_household(&next_household)
                     .map_err(|e| e.to_string())?;
+                let mut next_settings = settings.clone();
+                next_settings.remove_reminder(record_id);
+                store
+                    .save_settings(&next_settings)
+                    .map_err(|e| e.to_string())?;
                 *household = next_household;
                 *clock = next_clock;
+                *settings = next_settings;
+                reminders::reconcile_reminders(
+                    household,
+                    settings,
+                    now_ms(),
+                    &mut **reminder_scheduler,
+                )
+                .map_err(|e| e.to_string())?;
                 Ok(())
             })();
             match result {
@@ -908,6 +934,29 @@ fn format_local_date(ms: i64, tz: &TimeZone) -> Option<String> {
     ))
 }
 
+fn reminder_choice(offset: ReminderOffset) -> i32 {
+    match offset {
+        ReminderOffset::Disabled => 0,
+        ReminderOffset::AtStart => 1,
+        ReminderOffset::Minutes5 => 2,
+        ReminderOffset::Minutes15 => 3,
+        ReminderOffset::Hour1 => 4,
+        ReminderOffset::Day1 => 5,
+    }
+}
+
+fn reminder_offset(choice: i32) -> Result<ReminderOffset, String> {
+    match choice {
+        0 => Ok(ReminderOffset::Disabled),
+        1 => Ok(ReminderOffset::AtStart),
+        2 => Ok(ReminderOffset::Minutes5),
+        3 => Ok(ReminderOffset::Minutes15),
+        4 => Ok(ReminderOffset::Hour1),
+        5 => Ok(ReminderOffset::Day1),
+        _ => Err("Invalid reminder choice".to_string()),
+    }
+}
+
 fn month_title(month: Option<(i32, u8)>) -> String {
     const NAMES: [&str; 12] = [
         "January",
@@ -1014,6 +1063,7 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
     let location = ui.get_editor_location().to_string();
     let recurrence_choice = ui.get_editor_recurrence();
     let until_text = ui.get_editor_recurrence_until().to_string();
+    let reminder_choice = ui.get_editor_reminder();
 
     if title.trim().is_empty() {
         return Err("Title is required".to_string());
@@ -1058,6 +1108,11 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
             Some(Recurrence { freq, until_ms })
         }
     };
+    let reminder = if all_day {
+        ReminderOffset::Disabled
+    } else {
+        reminder_offset(reminder_choice)?
+    };
     let draft = EventDraft {
         title,
         start_ms,
@@ -1079,6 +1134,8 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
         household,
         clock,
         event_handles,
+        settings,
+        reminder_scheduler,
         ..
     } = &mut *state;
     let id = if editor_id > 0 {
@@ -1096,8 +1153,20 @@ fn save_event_from_ui(ui: &MainWindow, state: &Rc<RefCell<AppState>>) -> Result<
     store
         .save_household(&next_household)
         .map_err(|error| error.to_string())?;
+    let mut next_settings = settings.clone();
+    if reminder == ReminderOffset::Disabled {
+        next_settings.remove_reminder(id);
+    } else {
+        next_settings.set_reminder(id, reminder);
+    }
+    store
+        .save_settings(&next_settings)
+        .map_err(|error| error.to_string())?;
     *household = next_household;
     *clock = next_clock;
+    *settings = next_settings;
+    reminders::reconcile_reminders(household, settings, now_ms, &mut **reminder_scheduler)
+        .map_err(|error| error.to_string())?;
     let ui_id = if editor_id > 0 {
         editor_id
     } else {

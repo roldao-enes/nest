@@ -33,11 +33,28 @@ pub trait ReminderScheduler {
     fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError>;
 }
 
+#[derive(Debug, Default)]
+pub struct PlatformScheduler;
+
+impl ReminderScheduler for PlatformScheduler {
+    fn request_permission(&mut self) -> ReminderStatus {
+        ReminderStatus::Ready
+    }
+
+    fn cancel_all(&mut self) -> Result<(), ReminderError> {
+        Ok(())
+    }
+
+    fn schedule(&mut self, _request: &ReminderRequest) -> Result<(), ReminderError> {
+        Ok(())
+    }
+}
+
 pub fn reconcile_reminders(
     household: &Household,
     settings: &mut Settings,
     now_ms: u64,
-    scheduler: &mut impl ReminderScheduler,
+    scheduler: &mut dyn ReminderScheduler,
 ) -> Result<ReminderStatus, ReminderError> {
     let live_events: Vec<_> = household.live_events();
     let live_ids: BTreeSet<_> = live_events.iter().map(|(id, _)| *id).collect();
