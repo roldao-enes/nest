@@ -16,8 +16,11 @@ export component SettingsScreen inherits Rectangle {
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-lg;
-            spacing: Theme.space-md;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
+            spacing: Theme.section-gap;
             alignment: start;
 
             SectionTitle {
@@ -125,9 +128,6 @@ export component SettingsScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 border-radius: Theme.radius-md;
-                drop-shadow-color: Theme.shadow;
-                drop-shadow-blur: Theme.shadow-blur;
-                drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 Text {
                     x: Theme.space-md;

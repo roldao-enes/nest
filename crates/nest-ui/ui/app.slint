@@ -145,6 +145,9 @@ export component MainWindow inherits Window {
             ? Theme.accent
             : (root.sync-status == "" ? Theme.text-secondary : Theme.danger));
 
+    property <string> screen-title: root.current-tab == 0
+        ? "Overview"
+        : (root.current-tab == 1 ? "Calendar" : (root.current-tab == 2 ? "Tasks" : "Settings"));
     property <length> tab-width: min(root.width, Theme.page-max-width) / 4;
     callback save-settings();
     callback select-day(string);
@@ -172,37 +175,44 @@ export component MainWindow inherits Window {
             height: 56px;
             background: Theme.surface;
 
-            HorizontalBox {
-                padding-left: Theme.space-md;
-                padding-right: Theme.space-md;
-                padding-top: 4px;
-                padding-bottom: 4px;
-                spacing: Theme.space-sm;
+            Rectangle {
+                x: max(0px, (root.width - Theme.page-max-width) / 2);
+                width: min(root.width, Theme.page-max-width);
+                height: parent.height;
 
-                Text {
-                    text: "Nest";
-                    font-size: 18px;
-                    font-weight: 700;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                }
+                HorizontalLayout {
+                    padding-left: Theme.page-gutter;
+                    padding-right: Theme.page-gutter;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    spacing: Theme.space-sm;
 
-                Text {
-                    text: root.sync-status-label;
-                    color: root.sync-status-color;
-                    font-size: Theme.caption-size;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
+                    Text {
+                        text: root.screen-title;
+                        font-size: Theme.screen-title-size;
+                        font-weight: 700;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        accessible-label: "Current screen: " + root.screen-title;
+                    }
 
-                IconButton {
-                    icon: Icons.refresh;
-                    label: "Refresh sync";
-                    width: Theme.touch-target;
-                    height: Theme.touch-target;
-                    enabled: root.sync-status != "Syncing…";
-                    clicked => { root.sync-now(); }
+                    Text {
+                        text: root.sync-status-label;
+                        color: root.sync-status-color;
+                        font-size: Theme.caption-size;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    IconButton {
+                        icon: Icons.refresh;
+                        label: "Refresh sync";
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
+                        enabled: root.sync-status != "Syncing…";
+                        clicked => { root.sync-now(); }
+                    }
                 }
             }
 

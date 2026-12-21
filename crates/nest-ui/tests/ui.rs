@@ -1605,3 +1605,43 @@ fn editing_populated_records_expands_optional_details() {
     assert!(has_accessible_label(&ui, "Due date"));
     assert!(has_accessible_label(&ui, "Assignee"));
 }
+
+#[test]
+fn app_bar_shows_current_destination() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    assert!(has_accessible_label(&ui, "Current screen: Overview"));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    assert!(has_accessible_label(&ui, "Current screen: Calendar"));
+}
+
+#[test]
+fn app_bar_aligns_with_content_column_at_wide_width() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(800.0, 640.0));
+
+    let content = ElementHandle::find_by_accessible_label(&ui, "Overview content")
+        .next()
+        .expect("overview content");
+    let refresh = ElementHandle::find_by_accessible_label(&ui, "Refresh sync")
+        .next()
+        .expect("refresh button");
+    let cpos = content.absolute_position();
+    let csize = content.size();
+    let rpos = refresh.absolute_position();
+    let rsize = refresh.size();
+    assert!(
+        rpos.x >= cpos.x && rpos.x + rsize.width <= cpos.x + csize.width,
+        "refresh {}..{} outside content {}..{}",
+        rpos.x,
+        rpos.x + rsize.width,
+        cpos.x,
+        cpos.x + csize.width
+    );
+}

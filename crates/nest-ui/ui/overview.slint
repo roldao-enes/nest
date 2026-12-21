@@ -22,7 +22,10 @@ export component OverviewScreen inherits Rectangle {
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-lg;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
             spacing: Theme.space-md;
             alignment: start;
 
@@ -64,9 +67,6 @@ export component OverviewScreen inherits Rectangle {
                     border-width: 1px;
                     border-color: Theme.border;
                     border-radius: Theme.radius-md;
-                    drop-shadow-color: Theme.shadow;
-                    drop-shadow-blur: Theme.shadow-blur;
-                    drop-shadow-offset-y: Theme.shadow-offset-y;
 
                     VerticalBox {
                         padding: Theme.space-md;
@@ -97,78 +97,85 @@ export component OverviewScreen inherits Rectangle {
                 }
             }
 
-            SectionTitle {
-                text: "Open tasks";
-            }
+            VerticalBox {
+                padding-top: Theme.space-md;
+                spacing: Theme.space-md;
+                alignment: start;
+                horizontal-stretch: 1;
 
-            if root.overview-tasks.length == 0 : Rectangle {
-                height: 64px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                border-radius: Theme.radius-md;
-
-                HorizontalLayout {
-                    padding: Theme.space-md;
-
-                    Text {
-                        text: "No open tasks";
-                        font-size: 14px;
-                        color: Theme.text-secondary;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
+                SectionTitle {
+                    text: "Open tasks";
                 }
-            }
 
-            for row in root.overview-tasks : Rectangle {
-                height: 64px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                border-radius: Theme.radius-md;
+                if root.overview-tasks.length == 0 : Rectangle {
+                    height: 64px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
 
-                HorizontalBox {
-                    padding: Theme.space-sm;
-                    spacing: Theme.space-sm;
-
-                    CheckBox {
-                        accessible-label: "Complete " + row.title + " (task " + row.id + ")";
-                        checked: row.done;
-                        width: 48px;
-                        height: 48px;
-                        toggled => { root.toggle-task(row.id, !row.done); }
-                    }
-
-                    VerticalBox {
-                        horizontal-stretch: 1;
-                        vertical-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
+                    HorizontalLayout {
+                        padding: Theme.space-md;
 
                         Text {
-                            text: row.title;
-                            font-size: 15px;
-                            font-weight: 600;
-                            color: Theme.text;
-                            overflow: elide;
-                        }
-                        if row.due != "" || row.assignee != "" : Text {
-                            text: row.due != "" && row.assignee != ""
-                                ? row.due + " · " + row.assignee
-                                : (row.due != "" ? row.due : row.assignee);
-                            font-size: 13px;
+                            text: "No open tasks";
+                            font-size: 14px;
                             color: Theme.text-secondary;
-                            overflow: elide;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
                         }
                     }
+                }
 
-                    IconButton {
-                        icon: Icons.edit;
-                        label: "Edit " + row.title + " (task " + row.id + ")";
-                        width: 48px;
-                        height: 48px;
-                        clicked => { root.edit-task(row.id); }
+                for row in root.overview-tasks : Rectangle {
+                    height: 64px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
+
+                    HorizontalBox {
+                        padding: Theme.space-sm;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            accessible-label: "Complete " + row.title + " (task " + row.id + ")";
+                            checked: row.done;
+                            width: 48px;
+                            height: 48px;
+                            toggled => { root.toggle-task(row.id, !row.done); }
+                        }
+
+                        VerticalBox {
+                            horizontal-stretch: 1;
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: row.title;
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            if row.due != "" || row.assignee != "" : Text {
+                                text: row.due != "" && row.assignee != ""
+                                    ? row.due + " · " + row.assignee
+                                    : (row.due != "" ? row.due : row.assignee);
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+
+                        IconButton {
+                            icon: Icons.edit;
+                            label: "Edit " + row.title + " (task " + row.id + ")";
+                            width: 48px;
+                            height: 48px;
+                            clicked => { root.edit-task(row.id); }
+                        }
                     }
                 }
             }

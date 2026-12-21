@@ -43,7 +43,10 @@ export component CalendarScreen inherits Rectangle {
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-md;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
             spacing: Theme.space-sm;
             alignment: start;
 
@@ -205,6 +208,10 @@ export component CalendarScreen inherits Rectangle {
                 }
             }
 
+            Rectangle {
+                height: Theme.space-sm;
+            }
+
             SectionTitle {
                 text: "Events on the " + root.selected-day-label;
             }
@@ -235,9 +242,6 @@ export component CalendarScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 border-radius: Theme.radius-md;
-                drop-shadow-color: Theme.shadow;
-                drop-shadow-blur: Theme.shadow-blur;
-                drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 VerticalBox {
                     padding: Theme.space-sm;
