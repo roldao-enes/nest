@@ -144,6 +144,7 @@ export component TaskEditor inherits Rectangle {
     in property <string> name-a: "";
     in property <string> name-b: "";
     in property <string> error-text: "";
+    property <bool> details-expanded: false;
 
     callback save-task();
     callback delete-task(int);
@@ -173,54 +174,68 @@ export component TaskEditor inherits Rectangle {
                 }
             }
 
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Notes"; }
-                TextEdit {
-                    text <=> root.task-editor-notes;
-                    placeholder-text: "Notes";
-                    height: 88px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Due date"; }
-                Text {
-                    text: "YYYY-MM-DD, optional";
-                    font-size: 12px;
-                    color: Theme.text-tertiary;
-                }
-                LineEdit {
-                    text <=> root.task-editor-due;
-                    placeholder-text: "YYYY-MM-DD";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
             CheckBox {
                 text: "Done";
                 checked <=> root.task-editor-done;
                 height: 48px;
             }
 
-            VerticalBox {
-                spacing: Theme.space-xs;
+            Button {
+                text: Theme.icon-disclosure + "  "
+                    + (root.details-expanded ? "Hide details" : "More details");
+                accessible-label: root.details-expanded ? "Hide details" : "More details";
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.details-expanded = !root.details-expanded; }
+            }
+
+            if root.details-expanded : VerticalBox {
+                spacing: Theme.space-md;
                 alignment: start;
-                FieldLabel { text: "Assignee"; }
-                ComboBox {
-                    model: [
-                        "Unassigned",
-                        root.name-a != "" ? root.name-a : "Person A",
-                        root.name-b != "" ? root.name-b : "Person B",
-                    ];
-                    current-index <=> root.task-editor-assignee;
-                    height: 48px;
-                    horizontal-stretch: 1;
+
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Notes"; }
+                    TextEdit {
+                        text <=> root.task-editor-notes;
+                        placeholder-text: "Notes";
+                        height: 88px;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Due date"; }
+                    Text {
+                        text: "YYYY-MM-DD, optional";
+                        font-size: 12px;
+                        color: Theme.text-tertiary;
+                    }
+                    LineEdit {
+                        text <=> root.task-editor-due;
+                        placeholder-text: "YYYY-MM-DD";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Assignee"; }
+                    ComboBox {
+                        model: [
+                            "Unassigned",
+                            root.name-a != "" ? root.name-a : "Person A",
+                            root.name-b != "" ? root.name-b : "Person B",
+                        ];
+                        current-index <=> root.task-editor-assignee;
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
 
@@ -228,21 +243,24 @@ export component TaskEditor inherits Rectangle {
                 text: root.error-text;
             }
 
+            if root.task-editor-id > 0 : Button {
+                text: Theme.icon-delete + "  Delete";
+                accessible-label: "Delete task";
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.delete-task(root.task-editor-id); }
+            }
+
             HorizontalBox {
                 height: 48px;
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "Cancel";
+                    text: Theme.icon-back + "  Cancel";
+                    accessible-label: "Cancel";
                     height: 48px;
                     horizontal-stretch: 1;
                     clicked => { root.cancel-task-edit(); }
-                }
-                if root.task-editor-id > 0 : Button {
-                    text: "Delete";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                    clicked => { root.delete-task(root.task-editor-id); }
                 }
                 Button {
                     text: "Save";

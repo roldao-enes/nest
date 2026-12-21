@@ -130,6 +130,61 @@ fn calendar_uses_month_grid_and_selected_day_agenda() {
 }
 
 #[test]
+fn editors_progressively_disclose_optional_fields() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    ui.invoke_new_event();
+    for label in ["Title", "Start", "End", "All day", "More details", "Save", "Cancel"] {
+        assert!(has_accessible_label(&ui, label), "missing event label {label:?}");
+    }
+    for label in ["Location", "Notes", "Repeats"] {
+        assert!(
+            !has_accessible_label(&ui, label),
+            "optional event field should be hidden: {label:?}"
+        );
+    }
+    let more_event = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .next()
+        .expect("event details disclosure");
+    more_event.invoke_accessible_default_action();
+    for label in ["Location", "Notes", "Repeats"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing expanded event field {label:?}"
+        );
+    }
+
+    ui.invoke_cancel_edit();
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    ui.invoke_new_task();
+    for label in ["Title", "Done", "More details", "Save", "Cancel"] {
+        assert!(has_accessible_label(&ui, label), "missing task label {label:?}");
+    }
+    for label in ["Notes", "Due date", "Assignee"] {
+        assert!(
+            !has_accessible_label(&ui, label),
+            "optional task field should be hidden: {label:?}"
+        );
+    }
+    let more_task = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .next()
+        .expect("task details disclosure");
+    more_task.invoke_accessible_default_action();
+    for label in ["Notes", "Due date", "Assignee"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing expanded task field {label:?}"
+        );
+    }
+}
+
+#[test]
 fn calendar_controls_and_errors_are_accessible() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();

@@ -14,6 +14,7 @@ export component EventEditor inherits Rectangle {
     in-out property <int> editor-recurrence: 0;
     in-out property <string> editor-recurrence-until: "";
     in property <string> error-text: "";
+    property <bool> details-expanded: false;
 
     callback save-event();
     callback delete-event(int);
@@ -83,57 +84,71 @@ export component EventEditor inherits Rectangle {
                 height: 48px;
             }
 
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Location"; }
-                LineEdit {
-                    text <=> root.editor-location;
-                    placeholder-text: "Location";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
+            Button {
+                text: Theme.icon-disclosure + "  "
+                    + (root.details-expanded ? "Hide details" : "More details");
+                accessible-label: root.details-expanded ? "Hide details" : "More details";
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.details-expanded = !root.details-expanded; }
             }
 
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Notes"; }
-                TextEdit {
-                    text <=> root.editor-notes;
-                    placeholder-text: "Notes";
-                    height: 88px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Repeats"; }
-                ComboBox {
-                    model: ["None", "Daily", "Weekly", "Monthly", "Yearly"];
-                    current-index <=> root.editor-recurrence;
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            if root.editor-recurrence > 0 : VerticalBox {
-                spacing: Theme.space-xs;
+            if root.details-expanded : VerticalBox {
+                spacing: Theme.space-md;
                 alignment: start;
 
-                FieldLabel { text: "Repeat until"; }
-                Text {
-                    text: "YYYY-MM-DD, optional";
-                    font-size: 12px;
-                    color: Theme.text-tertiary;
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Location"; }
+                    LineEdit {
+                        text <=> root.editor-location;
+                        placeholder-text: "Location";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
                 }
-                LineEdit {
-                    text <=> root.editor-recurrence-until;
-                    placeholder-text: "YYYY-MM-DD";
-                    height: 48px;
-                    horizontal-stretch: 1;
+
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Notes"; }
+                    TextEdit {
+                        text <=> root.editor-notes;
+                        placeholder-text: "Notes";
+                        height: 88px;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Repeats"; }
+                    ComboBox {
+                        model: ["None", "Daily", "Weekly", "Monthly", "Yearly"];
+                        current-index <=> root.editor-recurrence;
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                if root.editor-recurrence > 0 : VerticalBox {
+                    spacing: Theme.space-xs;
+                    alignment: start;
+
+                    FieldLabel { text: "Repeat until"; }
+                    Text {
+                        text: "YYYY-MM-DD, optional";
+                        font-size: 12px;
+                        color: Theme.text-tertiary;
+                    }
+                    LineEdit {
+                        text <=> root.editor-recurrence-until;
+                        placeholder-text: "YYYY-MM-DD";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
 
@@ -141,21 +156,24 @@ export component EventEditor inherits Rectangle {
                 text: root.error-text;
             }
 
+            if root.editor-id > 0 : Button {
+                text: Theme.icon-delete + "  Delete";
+                accessible-label: "Delete event";
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.delete-event(root.editor-id); }
+            }
+
             HorizontalBox {
                 height: 48px;
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "Cancel";
+                    text: Theme.icon-back + "  Cancel";
+                    accessible-label: "Cancel";
                     height: 48px;
                     horizontal-stretch: 1;
                     clicked => { root.cancel-edit(); }
-                }
-                if root.editor-id > 0 : Button {
-                    text: "Delete";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                    clicked => { root.delete-event(root.editor-id); }
                 }
                 Button {
                     text: "Save";
