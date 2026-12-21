@@ -16,6 +16,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nunoenes.nest
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ARCHS: arm64
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         OTHER_LDFLAGS: "$(inherited) -force_load $(SRCROOT)/../target/aarch64-apple-ios-sim/release/libnest_ui.a -lc++ -framework UIKit -framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -framework CoreText -framework Security -framework UserNotifications -framework SystemConfiguration"
