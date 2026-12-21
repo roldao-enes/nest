@@ -14,8 +14,16 @@ rustup target list --installed | grep -q '^aarch64-apple-ios$' || { echo "Run: r
 xcodegen generate --spec ios/project.yml --project ios
 proj="$(ls -d ios/*.xcodeproj | head -1)"
 if [ "${1:-}" = build ]; then
+  mkdir -p dist/ios
+  derived="dist/ios/derived-data"
   xcodebuild -project "$proj" -scheme "$(basename "$proj" .xcodeproj)" -sdk iphoneos \
-    -configuration Release CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$APP_VERSION" build
+    -configuration Release -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO \
+    MARKETING_VERSION="$APP_VERSION" build
+  app="$(find "$derived/Build/Products" -type d -name '*.app' -print -quit)"
+  [ -n "$app" ] || { echo "iOS build did not produce an .app bundle." >&2; exit 1; }
+  rm -rf dist/ios/Nest.app
+  cp -R "$app" dist/ios/Nest.app
+  rm -rf "$derived"
 else
   open "$proj"
 fi
