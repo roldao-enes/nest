@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a debug (default) or release APK. Needs: rustup target add aarch64-linux-android,
-# ANDROID_NDK_ROOT, the Android SDK platform 36 (ANDROID_HOME) and Gradle 9 on PATH.
+# ANDROID_NDK_ROOT, the Android SDK platform 36 (ANDROID_HOME) and Gradle 9.1 on PATH.
 #   ./scripts/android.sh            # dist/android/<bin>-<version>-debug.apk
 #   ./scripts/android.sh release    # unsigned release APK: sign it as in docs/releasing.md
 set -euo pipefail
@@ -17,7 +17,7 @@ android_jar="$sdk/platforms/android-36/android.jar"
 [ -d "$sdk/platforms/android-36" ] || { echo "Android SDK platform 36 is required (ANDROID_HOME=$sdk)." >&2; exit 1; }
 [ -f "$android_jar" ] || { echo "Android SDK platform 36 android.jar is required (ANDROID_HOME=$sdk)." >&2; exit 1; }
 rustup target list --installed | grep -q "^$target$" || { echo "Run: rustup target add $target" >&2; exit 1; }
-command -v gradle >/dev/null || { echo "Gradle 9 is required on PATH." >&2; exit 1; }
+command -v gradle >/dev/null || { echo "Gradle 9.1 is required on PATH." >&2; exit 1; }
 clang="$(find "$ndk/toolchains/llvm/prebuilt" -name "$target"26-clang -print -quit 2>/dev/null || true)"
 [ -n "$clang" ] || { echo "NDK clang for $target not found under $ndk." >&2; exit 1; }
 

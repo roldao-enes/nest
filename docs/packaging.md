@@ -15,7 +15,7 @@ Run `./dev doctor` to see which platform prerequisites are missing.
 ## Android
 
 The Android build needs the `aarch64-linux-android` Rust target, Android SDK platform 36, an
-Android NDK, and Gradle 9. `./dev android` builds the Rust library and packages a debug APK.
+Android NDK, and Gradle 9.1. `./dev android` builds the Rust library and packages a debug APK.
 `./dev android release` produces an unsigned release APK.
 
 ## iOS

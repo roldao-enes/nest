@@ -16,7 +16,7 @@ Prerequisites:
 - Rust target: `rustup target add aarch64-linux-android`
 - Android NDK, with `ANDROID_NDK_ROOT` set to its directory
 - Android SDK platform 36, under `ANDROID_HOME` (defaults to `$HOME/Library/Android/sdk`)
-- Gradle 9 on `PATH`
+- Gradle 9.1 on `PATH`
 
 Build and install:
 
