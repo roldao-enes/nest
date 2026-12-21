@@ -362,6 +362,7 @@ export component CalendarScreen inherits Rectangle {
             padding-right: Theme.page-gutter-compact;
             padding-top: Theme.space-md;
             padding-bottom: Theme.space-md;
+            alignment: center;
 
             PrimaryButton {
                 icon: Icons.add;
@@ -369,7 +370,6 @@ export component CalendarScreen inherits Rectangle {
                 text: "Add event";
                 accessible-label: "Add event";
                 height: 48px;
-                horizontal-stretch: 1;
                 clicked => { root.new-event(); }
             }
         }

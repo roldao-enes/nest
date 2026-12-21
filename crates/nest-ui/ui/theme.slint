@@ -172,6 +172,7 @@ export component PrimaryButton inherits Rectangle {
     out property <bool> has-focus: focus-scope.has-focus;
     callback clicked();
 
+    min-width: Theme.touch-target;
     min-height: Theme.touch-target;
     forward-focus: focus-scope;
     accessible-role: button;
@@ -186,6 +187,8 @@ export component PrimaryButton inherits Rectangle {
 
     HorizontalLayout {
         alignment: center;
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
         spacing: Theme.space-xs;
 
         if root.icon.width > 0 && root.icon.height > 0 : Image {
