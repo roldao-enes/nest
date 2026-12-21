@@ -50,7 +50,11 @@ export component MainWindow inherits Window {
     in-out property <string> task-editor-due: "";
     in-out property <int> task-editor-assignee: 0;
     property <int> current-tab: 0;
-    property <string> sync-status-label: root.sync-status == "" ? "Not synced" : root.sync-status;
+    property <string> sync-status-label: root.sync-status == ""
+        ? "Not synced"
+        : (root.sync-status == "Synced" && root.last-sync-text != ""
+            ? "Synced · " + root.last-sync-text
+            : root.sync-status);
     property <brush> sync-status-color: root.sync-status == "Synced"
         ? Theme.success
         : (root.sync-status == "Syncing…"
@@ -96,8 +100,8 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                Text {
-                    text: root.sync-status-label;
+                    Text {
+                        text: root.sync-status-label;
                     color: root.sync-status-color;
                     font-size: Theme.caption-size;
                     vertical-alignment: center;
@@ -106,10 +110,11 @@ export component MainWindow inherits Window {
                 }
 
                 Button {
-                    text: "Refresh";
+                    text: Theme.icon-refresh;
                     accessible-label: "Refresh sync";
                     height: Theme.touch-target;
-                    width: 92px;
+                    width: Theme.touch-target;
+                    enabled: root.sync-status != "Syncing…";
                     clicked => { root.sync-now(); }
                 }
             }
@@ -119,6 +124,14 @@ export component MainWindow inherits Window {
                 height: 1px;
                 width: parent.width;
                 background: Theme.border;
+            }
+
+            Rectangle {
+                y: parent.height;
+                height: Theme.shadow-offset-y;
+                width: parent.width;
+                background: Theme.shadow;
+                opacity: 0.6;
             }
         }
 
@@ -188,21 +201,24 @@ export component MainWindow inherits Window {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "Calendar";
+                    text: "▦ Calendar";
+                    accessible-label: "Calendar";
                     primary: root.current-tab == 0;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 0; }
                 }
                 Button {
-                    text: "Tasks";
+                    text: "☑ Tasks";
+                    accessible-label: "Tasks";
                     primary: root.current-tab == 1;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 1; }
                 }
                 Button {
-                    text: "Settings";
+                    text: "⚙ Settings";
+                    accessible-label: "Settings";
                     primary: root.current-tab == 2;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
@@ -216,6 +232,14 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 background: Theme.border;
             }
+
+            Rectangle {
+                y: -Theme.shadow-offset-y;
+                height: Theme.shadow-offset-y;
+                width: parent.width;
+                background: Theme.shadow;
+                opacity: 0.6;
+            }
         }
     }
 
@@ -225,6 +249,9 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         background: Theme.background;
+        drop-shadow-color: Theme.shadow-strong;
+        drop-shadow-blur: Theme.shadow-strong-blur;
+        drop-shadow-offset-y: Theme.shadow-strong-offset-y;
 
         EventEditor {
             x: max(0px, (root.width - Theme.page-max-width) / 2);
@@ -252,6 +279,9 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         background: Theme.background;
+        drop-shadow-color: Theme.shadow-strong;
+        drop-shadow-blur: Theme.shadow-strong-blur;
+        drop-shadow-offset-y: Theme.shadow-strong-offset-y;
 
         TaskEditor {
             x: max(0px, (root.width - Theme.page-max-width) / 2);

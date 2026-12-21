@@ -63,6 +63,34 @@ fn main_window_exposes_accessible_shell_controls() {
 }
 
 #[test]
+fn shell_exposes_compact_actions_and_sync_timestamp() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_last_sync_text("2 minutes ago".into());
+    ui.set_sync_status("Synced".into());
+
+    assert!(has_accessible_label(&ui, "Refresh sync"));
+    assert!(has_accessible_label(&ui, "Synced · 2 minutes ago"));
+}
+
+#[test]
+fn refresh_is_not_actionable_while_syncing() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.set_sync_status("Syncing…".into());
+    let refresh = ElementHandle::find_by_accessible_label(&ui, "Refresh sync")
+        .next()
+        .expect("refresh button");
+    refresh.invoke_accessible_default_action();
+
+    assert_eq!(ui.get_sync_status().as_str(), "Syncing…");
+}
+
+#[test]
 fn calendar_controls_and_errors_are_accessible() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
