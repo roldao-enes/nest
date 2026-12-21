@@ -25,5 +25,6 @@ targets:
           set -eu
           export PATH="$HOME/.cargo/bin:$PATH"
           cd "${SRCROOT}/.."
-          cargo build --release --locked -p nest-ui --lib --target aarch64-apple-ios-sim
+          RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-undefined -C link-arg=dynamic_lookup" \
+            cargo build --release --locked -p nest-ui --lib --target aarch64-apple-ios-sim
         basedOnDependencyAnalysis: false
