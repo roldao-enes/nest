@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
+import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, PrimaryButton, Theme } from "theme.slint";
 
 export struct TaskRow {
     id: int,
@@ -35,12 +35,10 @@ export component TasksScreen inherits Rectangle {
                 text: root.error-text;
             }
 
-            Button {
+            PrimaryButton {
                 icon: Icons.add;
                 icon-size: Theme.icon-size-sm;
-                colorize-icon: true;
                 text: "Add task";
-                primary: true;
                 height: 48px;
                 horizontal-stretch: 1;
                 clicked => { root.new-task(); }
@@ -301,9 +299,8 @@ export component TaskEditor inherits Rectangle {
                         horizontal-stretch: 1;
                         clicked => { root.cancel-task-edit(); }
                     }
-                    Button {
+                    PrimaryButton {
                         text: "Save";
-                        primary: true;
                         height: 48px;
                         horizontal-stretch: 1;
                         clicked => { root.save-task(); }

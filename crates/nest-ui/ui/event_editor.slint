@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
+import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, PrimaryButton, Theme } from "theme.slint";
 
 // Full-screen form for creating and editing one event.
 export component EventEditor inherits Rectangle {
@@ -204,9 +204,8 @@ export component EventEditor inherits Rectangle {
                         horizontal-stretch: 1;
                         clicked => { root.cancel-edit(); }
                     }
-                    Button {
+                    PrimaryButton {
                         text: "Save";
-                        primary: true;
                         height: 48px;
                         horizontal-stretch: 1;
                         clicked => { root.save-event(); }
