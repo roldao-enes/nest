@@ -110,7 +110,7 @@ fn calendar_uses_month_grid_and_selected_day_agenda() {
             "missing accessible label {label:?}"
         );
     }
-    assert!(has_accessible_label(&ui, "Events on 2027-05-10"));
+    assert!(has_accessible_label(&ui, "Events on the 10th"));
 
     let next = ElementHandle::find_by_accessible_label(&ui, "Next month")
         .next()
@@ -132,6 +132,21 @@ fn calendar_uses_month_grid_and_selected_day_agenda() {
         &ui,
         &format!("Dentist, 09:00–10:00 (event {event_id})")
     ));
+}
+
+#[test]
+fn calendar_heading_uses_ordinal_day_number() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-18".into());
+
+    assert_eq!(ui.get_selected_day().as_str(), "2027-05-18");
+    assert_eq!(ui.get_selected_day_label().as_str(), "18th");
+    assert!(has_accessible_label(&ui, "Events on the 18th"));
+    assert!(!has_accessible_label(&ui, "Events on 2027-05-18"));
 }
 
 #[test]

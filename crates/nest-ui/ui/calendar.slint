@@ -10,6 +10,12 @@ export struct EventRow {
     location: string,
 }
 
+export struct OverviewDayData {
+    date: string,
+    label: string,
+    events: [EventRow],
+}
+
 export struct DayCell {
     date: string,
     day: int,
@@ -21,6 +27,7 @@ export component CalendarScreen inherits Rectangle {
     in property <string> month-title: "";
     in property <int> month-start-offset: 0;
     in property <string> selected-day: "";
+    in property <string> selected-day-label: "";
     in property <[DayCell]> month-days;
     in property <[EventRow]> day-events;
     in property <string> error-text: "";
@@ -195,7 +202,7 @@ export component CalendarScreen inherits Rectangle {
             }
 
             SectionTitle {
-                text: "Events on " + root.selected-day;
+                text: "Events on the " + root.selected-day-label;
             }
 
             if root.day-events.length == 0 : Rectangle {

@@ -823,6 +823,9 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         Some((year, month)) => month_start_offset_for(year, month),
         None => 0,
     };
+    let selected_day_label = selected
+        .map(|(_, _, day)| viewmodel::ordinal_day(day))
+        .unwrap_or_default();
     let (month_days, day_events) = {
         let state = state.borrow();
         let month_days = match month {
@@ -837,6 +840,7 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     };
     ui.set_month_title(month_title(month).into());
     ui.set_month_start_offset(month_start_offset);
+    ui.set_selected_day_label(selected_day_label.into());
     ui.set_month_days(slint::ModelRc::new(slint::VecModel::from(month_days)));
     ui.set_day_events(slint::ModelRc::new(slint::VecModel::from(day_events)));
 }

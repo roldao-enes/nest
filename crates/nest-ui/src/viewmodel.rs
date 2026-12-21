@@ -2,7 +2,7 @@
 //! Pure presentation logic that turns core domain types into rows for the Slint UI.
 
 use crate::{DayCell, EventRow, TaskRow};
-use jiff::civil::Date;
+use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use nest_core::Household;
@@ -194,6 +194,124 @@ pub fn week_days(household: &Household, selected_day: (i32, u8, u8), zone: &str)
         }
     }
     cells
+}
+
+/// The tasks screen's rows, with due open tasks first for the seven-day Overview.
+///
+/// Only incomplete tasks are included. Due tasks sort ascending by due date, followed by
+/// undated tasks; ties break by record id. The zone is accepted for symmetry with other
+/// presentation helpers and does not affect ISO due-date ordering.
+pub fn overview_tasks(household: &Household, _zone: &str) -> Vec<TaskRow> {
+    let mut rows: Vec<TaskRow> = task_rows(household)
+        .into_iter()
+        .filter(|row| !row.done)
+        .collect();
+    rows.sort_by(|a, b| {
+        let a_undated = a.due.as_str().is_empty();
+        let b_undated = b.due.as_str().is_empty();
+        a_undated
+            .cmp(&b_undated)
+            .then_with(|| a.due.as_str().cmp(b.due.as_str()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    rows
+}
+
+/// One local day in the seven-day Overview horizon.
+pub struct OverviewDayData {
+    pub date: String,
+    pub label: String,
+    pub events: Vec<EventRow>,
+}
+
+fn month_name(month: i8) -> &'static str {
+    const NAMES: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    usize::try_from(month - 1)
+        .ok()
+        .and_then(|index| NAMES.get(index))
+        .copied()
+        .unwrap_or("")
+}
+
+fn weekday_name(weekday: Weekday) -> &'static str {
+    match weekday {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
+    }
+}
+
+fn overview_day_label(date: Date, index: usize) -> String {
+    let date_text = format!("{} {}", date.day(), month_name(date.month()));
+    match index {
+        0 => format!("Today · {date_text}"),
+        1 => format!("Tomorrow · {date_text}"),
+        _ => format!("{} · {date_text}", weekday_name(date.weekday())),
+    }
+}
+
+/// Seven inclusive local civil dates beginning at `today`, with expanded event rows per day.
+///
+/// An invalid date yields no days; an unknown zone falls back to UTC.
+pub fn overview_days(
+    household: &Household,
+    today: (i32, u8, u8),
+    zone: &str,
+) -> Vec<OverviewDayData> {
+    let Some(mut date) = date_from_tuple(today) else {
+        return Vec::new();
+    };
+    let (tz, zone_name) = resolve_zone(zone);
+    let mut days = Vec::with_capacity(7);
+    for index in 0..7 {
+        let day = (
+            i32::from(date.year()),
+            u8::try_from(date.month()).unwrap_or(1),
+            u8::try_from(date.day()).unwrap_or(1),
+        );
+        let events = events_for_day_in(household, day, &tz, zone_name);
+        days.push(OverviewDayData {
+            date: iso_date(date),
+            label: overview_day_label(date, index),
+            events,
+        });
+        if index < 6 {
+            match date.tomorrow() {
+                Ok(next) => date = next,
+                Err(_) => break,
+            }
+        }
+    }
+    days
+}
+
+/// An English ordinal day number such as `1st`, `11th`, or `21st`.
+pub fn ordinal_day(day: u8) -> String {
+    let suffix = match (day % 100, day % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{day}{suffix}")
 }
 
 /// The draft of the live task with `id`, or `None` if it never existed or was deleted.
@@ -532,6 +650,169 @@ mod tests {
         assert_eq!(rows[0].due.as_str(), "2027-05-10");
         assert_eq!(rows[1].assignee.as_str(), "");
         assert_eq!(rows[1].due.as_str(), "");
+    }
+
+    #[test]
+    fn overview_days_covers_seven_inclusive_local_dates() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        for (id, title, day) in [
+            (1, "Before", (2027, 5, 9)),
+            (2, "First", (2027, 5, 10)),
+            (3, "Last", (2027, 5, 16)),
+            (4, "After", (2027, 5, 17)),
+        ] {
+            let (year, month, day_of_month) = day;
+            let start = ms(LISBON, year, month, day_of_month, 9, 0);
+            household
+                .upsert_event(
+                    &mut clock,
+                    NOW,
+                    RecordId(id),
+                    event(title, start, start + 60 * 60 * 1000, LISBON),
+                )
+                .unwrap();
+        }
+
+        let days = overview_days(&household, (2027, 5, 10), LISBON);
+        let dates: Vec<_> = days.iter().map(|day| day.date.as_str()).collect();
+        assert_eq!(
+            dates,
+            vec![
+                "2027-05-10",
+                "2027-05-11",
+                "2027-05-12",
+                "2027-05-13",
+                "2027-05-14",
+                "2027-05-15",
+                "2027-05-16"
+            ]
+        );
+        assert_eq!(days[0].label, "Today · 10 May");
+        assert_eq!(days[1].label, "Tomorrow · 11 May");
+        assert_eq!(days[2].label, "Wednesday · 12 May");
+        assert_eq!(days[0].events.len(), 1);
+        assert_eq!(days[0].events[0].title.as_str(), "First");
+        assert!(days[1].events.is_empty());
+        assert_eq!(days[6].events.len(), 1);
+        assert_eq!(days[6].events[0].title.as_str(), "Last");
+    }
+
+    #[test]
+    fn overview_days_uses_civil_dates_across_dst() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        // Europe/Lisbon springs forward on 2027-03-28.
+        let start = ms(LISBON, 2027, 3, 29, 9, 0);
+        household
+            .upsert_event(
+                &mut clock,
+                NOW,
+                RecordId(1),
+                event("After DST", start, start + 60 * 60 * 1000, LISBON),
+            )
+            .unwrap();
+
+        let days = overview_days(&household, (2027, 3, 25), LISBON);
+        let dates: Vec<_> = days.iter().map(|day| day.date.as_str()).collect();
+        assert_eq!(
+            dates,
+            vec![
+                "2027-03-25",
+                "2027-03-26",
+                "2027-03-27",
+                "2027-03-28",
+                "2027-03-29",
+                "2027-03-30",
+                "2027-03-31"
+            ]
+        );
+        assert_eq!(days[4].events.len(), 1);
+        assert_eq!(days[4].events[0].title.as_str(), "After DST");
+    }
+
+    #[test]
+    fn overview_days_expands_recurring_events_on_each_local_date() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let start = ms(LISBON, 2027, 5, 10, 9, 0);
+        let mut daily = event("Standup", start, start + 30 * 60 * 1000, LISBON);
+        daily.recurrence = Some(Recurrence {
+            freq: Frequency::Daily,
+            until_ms: None,
+        });
+        household
+            .upsert_event(&mut clock, NOW, RecordId(1), daily)
+            .unwrap();
+
+        let days = overview_days(&household, (2027, 5, 10), LISBON);
+        assert_eq!(days.len(), 7);
+        for day in &days {
+            assert_eq!(day.events.len(), 1, "on {}", day.date);
+            assert_eq!(day.events[0].title.as_str(), "Standup");
+        }
+    }
+
+    #[test]
+    fn overview_tasks_sorts_due_open_tasks_before_undated() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        household
+            .upsert_task(&mut clock, NOW, RecordId(1), task("Undated", false))
+            .unwrap();
+        let mut late = task("Late", false);
+        late.due = Some("2027-05-12".into());
+        household
+            .upsert_task(&mut clock, NOW, RecordId(2), late)
+            .unwrap();
+        let mut early = task("Early", false);
+        early.due = Some("2027-05-10".into());
+        household
+            .upsert_task(&mut clock, NOW, RecordId(3), early)
+            .unwrap();
+
+        let rows = overview_tasks(&household, LISBON);
+        let titles: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, vec!["Early", "Late", "Undated"]);
+        assert_eq!(rows[0].due.as_str(), "2027-05-10");
+        assert_eq!(rows[1].due.as_str(), "2027-05-12");
+        assert_eq!(rows[2].due.as_str(), "");
+    }
+
+    #[test]
+    fn overview_tasks_omits_completed_tasks() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        household
+            .upsert_task(&mut clock, NOW, RecordId(1), task("Open", false))
+            .unwrap();
+        household
+            .upsert_task(&mut clock, NOW, RecordId(2), task("Done", true))
+            .unwrap();
+
+        let rows = overview_tasks(&household, LISBON);
+        let titles: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, vec!["Open"]);
+        assert!(rows.iter().all(|row| !row.done));
+    }
+
+    #[test]
+    fn ordinal_day_uses_english_suffixes() {
+        for (day, expected) in [
+            (1, "1st"),
+            (2, "2nd"),
+            (3, "3rd"),
+            (4, "4th"),
+            (11, "11th"),
+            (12, "12th"),
+            (13, "13th"),
+            (21, "21st"),
+            (22, "22nd"),
+            (23, "23rd"),
+            (31, "31st"),
+        ] {
+            assert_eq!(ordinal_day(day), expected, "day {day}");
+        }
     }
 
     #[test]

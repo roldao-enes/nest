@@ -28,6 +28,7 @@ export component MainWindow inherits Window {
     in-out property <string> month-title: "";
     in-out property <int> month-start-offset: 0;
     in-out property <string> selected-day: "";
+    in-out property <string> selected-day-label: "";
     in-out property <[DayCell]> month-days;
     in-out property <[EventRow]> day-events;
     in-out property <bool> editor-open: false;
@@ -153,6 +154,7 @@ export component MainWindow inherits Window {
                     month-title: root.month-title;
                     month-start-offset: root.month-start-offset;
                     selected-day: root.selected-day;
+                    selected-day-label: root.selected-day-label;
                     month-days: root.month-days;
                     day-events: root.day-events;
                     error-text: root.error-text;
