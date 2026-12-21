@@ -2,8 +2,8 @@
 //! Per-device settings, stored beside (not inside) the shared household.
 
 use crate::clock::{DeviceId, Stamp};
-use crate::model::RecordId;
 use crate::model::Person;
+use crate::model::RecordId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -100,7 +100,9 @@ mod tests {
         let mut settings = Settings::first_run();
         let id = RecordId(42);
         settings.reminders.insert(id, ReminderOffset::Disabled);
-        settings.reminders.insert(RecordId(43), ReminderOffset::AtStart);
+        settings
+            .reminders
+            .insert(RecordId(43), ReminderOffset::AtStart);
         settings
             .reminders
             .insert(RecordId(44), ReminderOffset::Minutes5);

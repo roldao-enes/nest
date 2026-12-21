@@ -61,9 +61,7 @@ impl AndroidScheduler {
     }
 
     fn call<R>(
-        f: impl for<'local> FnOnce(
-            &mut jni::Env<'local>,
-        ) -> Result<R, jni::errors::Error>,
+        f: impl for<'local> FnOnce(&mut jni::Env<'local>) -> Result<R, jni::errors::Error>,
     ) -> Result<R, jni::errors::Error> {
         let vm = jni::JavaVM::singleton()?;
         vm.attach_current_thread(f)
@@ -91,12 +89,7 @@ impl ReminderScheduler for AndroidScheduler {
 
     fn cancel_all(&mut self) -> Result<(), ReminderError> {
         Self::call(|env| {
-            env.call_static_method(
-                "com/nunoenes/nest/ReminderBridge",
-                "cancelAll",
-                "()V",
-                &[],
-            )?;
+            env.call_static_method("com/nunoenes/nest/ReminderBridge", "cancelAll", "()V", &[])?;
             Ok(())
         })
         .map_err(|error| ReminderError::Native(error.to_string()))
@@ -132,7 +125,11 @@ mod ios {
 
     unsafe extern "C" {
         fn nest_reminders_permission_status() -> i32;
-        fn nest_reminders_schedule(identifier: *const std::ffi::c_char, trigger_ms: i64, title: *const std::ffi::c_char);
+        fn nest_reminders_schedule(
+            identifier: *const std::ffi::c_char,
+            trigger_ms: i64,
+            title: *const std::ffi::c_char,
+        );
         fn nest_reminders_cancel_all();
     }
 
@@ -165,11 +162,7 @@ mod ios {
             let title = CString::new(request.title.as_str())
                 .map_err(|error| ReminderError::Native(error.to_string()))?;
             unsafe {
-                nest_reminders_schedule(
-                    identifier.as_ptr(),
-                    request.trigger_ms,
-                    title.as_ptr(),
-                );
+                nest_reminders_schedule(identifier.as_ptr(), request.trigger_ms, title.as_ptr());
             }
             Ok(())
         }
@@ -199,10 +192,7 @@ pub fn reconcile_reminders(
     let mut desired = Vec::new();
 
     for (event_id, event) in live_events {
-        let Some(offset_ms) = settings
-            .reminder(event_id)
-            .and_then(offset_milliseconds)
-        else {
+        let Some(offset_ms) = settings.reminder(event_id).and_then(offset_milliseconds) else {
             continue;
         };
         if event.all_day {
@@ -318,10 +308,7 @@ mod tests {
         let now: i64 = 1_700_000_000_000;
         let disabled_id = RecordId(1);
         let all_day_id = RecordId(2);
-        let household = household_with(
-            disabled_id,
-            event(now + 3_600_000, false, None),
-        );
+        let household = household_with(disabled_id, event(now + 3_600_000, false, None));
         let mut household = household;
         household
             .upsert_event(
@@ -430,7 +417,7 @@ mod tests {
             household
                 .upsert_event(
                     &mut clock,
-                now as u64,
+                    now as u64,
                     id,
                     event(now + n as i64 * 60_000, false, None),
                 )
@@ -487,7 +474,11 @@ mod tests {
         assert_eq!(scheduler.scheduled.len(), 1);
     }
 
-    fn event(start_ms: i64, all_day: bool, recurrence: Option<nest_core::recurrence::Recurrence>) -> EventDraft {
+    fn event(
+        start_ms: i64,
+        all_day: bool,
+        recurrence: Option<nest_core::recurrence::Recurrence>,
+    ) -> EventDraft {
         EventDraft {
             title: "Dinner".to_string(),
             start_ms,

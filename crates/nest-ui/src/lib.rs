@@ -5,25 +5,25 @@
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
-use nest_core::{ReminderOffset, Store};
 use nest_core::clock::Clock;
 use nest_core::model::{EventDraft, Person, RecordId, TaskDraft};
 use nest_core::recurrence::{Frequency, Recurrence};
+use nest_core::{ReminderOffset, Store};
 use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static FOREGROUND_PENDING: AtomicBool = AtomicBool::new(false);
 
 slint::include_modules!();
 
+pub mod reminders;
 pub mod sync_client;
 pub mod viewmodel;
-pub mod reminders;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -671,12 +671,8 @@ fn reconcile_state_reminders(state: &Rc<RefCell<AppState>>) {
         reminder_scheduler,
         ..
     } = &mut *state;
-    let _ = reminders::reconcile_reminders(
-        household,
-        settings,
-        now_ms(),
-        &mut **reminder_scheduler,
-    );
+    let _ =
+        reminders::reconcile_reminders(household, settings, now_ms(), &mut **reminder_scheduler);
 }
 
 /// The status shown while the worker is talking to the hub.
@@ -1528,12 +1524,9 @@ pub fn android_main(app: slint::android::AndroidApp) {
         .expect("Android private data directory unavailable");
     slint::android::init(app.clone()).expect("Slint Android backend failed");
     let store = Store::open(dir).expect("Android store failed");
-    build_window_with_scheduler(
-        store,
-        Box::new(reminders::AndroidScheduler::new(app)),
-    )
-    .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
-    .expect("app failed");
+    build_window_with_scheduler(store, Box::new(reminders::AndroidScheduler::new(app)))
+        .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
+        .expect("app failed");
 }
 
 #[cfg(target_os = "ios")]
@@ -1544,12 +1537,9 @@ pub extern "C" fn nest_ios_main() {
         .map(PathBuf::from)
         .expect("iOS HOME unavailable");
     let store = Store::open(home.join("Documents")).expect("iOS store failed");
-    build_window_with_scheduler(
-        store,
-        Box::new(reminders::IosScheduler::new()),
-    )
-    .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
-    .expect("app failed");
+    build_window_with_scheduler(store, Box::new(reminders::IosScheduler::new()))
+        .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
+        .expect("app failed");
 }
 
 #[cfg(test)]
