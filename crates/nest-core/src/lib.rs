@@ -9,7 +9,7 @@ pub mod recurrence;
 pub mod settings;
 
 pub use model::Household;
-pub use settings::Settings;
+pub use settings::{ReminderOffset, Settings};
 
 use std::fs;
 use std::io;
