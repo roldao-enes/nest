@@ -102,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: package-ios
-          path: dist/ios/Nest.app
+          path: dist/ios/*.app
           if-no-files-found: error
           retention-days: 14
 

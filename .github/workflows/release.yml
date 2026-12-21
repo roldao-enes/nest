@@ -48,5 +48,5 @@ jobs:
           git push --atomic origin HEAD:main "v$version"
           # Pushes made with GITHUB_TOKEN do not start workflows; a deploy-key push does.
           if [[ -z "${DEPLOY_KEY:-}" ]]; then
-           gh workflow run mobile.yml --ref "v$version"
+          gh workflow run mobile.yml --ref "v$version"
           fi

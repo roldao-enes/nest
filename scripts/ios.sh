@@ -21,8 +21,9 @@ if [ "${1:-}" = build ]; then
     MARKETING_VERSION="$APP_VERSION" build
   app="$(find "$derived/Build/Products" -type d -name '*.app' -print -quit)"
   [ -n "$app" ] || { echo "iOS build did not produce an .app bundle." >&2; exit 1; }
-  rm -rf dist/ios/Nest.app
-  cp -R "$app" dist/ios/Nest.app
+  output="dist/ios/$APP_DISPLAY_NAME.app"
+  rm -rf "$output"
+  cp -R "$app" "$output"
   rm -rf "$derived"
 else
   open "$proj"
