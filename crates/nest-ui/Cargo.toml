@@ -1,6 +1,6 @@
 [package]
 name = "nest-ui"
-version = "0.3.0"
+version = "0.4.0"
 description = "Slint UI plus the desktop binary and the Android/iOS/web entry points"
 edition.workspace = true
 rust-version.workspace = true

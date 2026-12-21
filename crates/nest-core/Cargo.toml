@@ -1,6 +1,6 @@
 [package]
 name = "nest-core"
-version = "0.3.0"
+version = "0.4.0"
 description = "Pure application logic: no UI, no platform code. Everything here is unit-testable."
 edition.workspace = true
 rust-version.workspace = true
