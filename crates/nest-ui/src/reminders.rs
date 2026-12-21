@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use nest_core::model::{Household, RecordId};
+use nest_core::{ReminderOffset, Settings};
+use std::collections::BTreeSet;
+
+const HORIZON_MS: i64 = 365 * 24 * 60 * 60 * 1000;
+const MAX_PENDING: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReminderRequest {
+    pub id: String,
+    pub event_id: RecordId,
+    pub trigger_ms: i64,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReminderStatus {
+    Ready,
+    PermissionDenied,
+    Unsupported,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ReminderError {
+    #[error("notification scheduler failed: {0}")]
+    Native(String),
+}
+
+pub trait ReminderScheduler {
+    fn request_permission(&mut self) -> ReminderStatus;
+    fn cancel_all(&mut self) -> Result<(), ReminderError>;
+    fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError>;
+}
+
+pub fn reconcile_reminders(
+    household: &Household,
+    settings: &mut Settings,
+    now_ms: u64,
+    scheduler: &mut impl ReminderScheduler,
+) -> Result<ReminderStatus, ReminderError> {
+    let live_events: Vec<_> = household.live_events();
+    let live_ids: BTreeSet<_> = live_events.iter().map(|(id, _)| *id).collect();
+    settings.reminders.retain(|id, _| live_ids.contains(id));
+
+    let status = scheduler.request_permission();
+    if status != ReminderStatus::Ready {
+        return Ok(status);
+    }
+
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let horizon = now.saturating_add(HORIZON_MS);
+    let mut desired = Vec::new();
+
+    for (event_id, event) in live_events {
+        let Some(offset_ms) = settings
+            .reminder(event_id)
+            .and_then(offset_milliseconds)
+        else {
+            continue;
+        };
+        if event.all_day {
+            continue;
+        }
+
+        let occurrences = match event.recurrence {
+            Some(rule) => nest_core::recurrence::occurrences_between(
+                event.start_ms,
+                &event.zone,
+                &rule,
+                now,
+                horizon,
+            )
+            .map_err(|error| ReminderError::Native(error.to_string()))?,
+            None => vec![event.start_ms],
+        };
+        for occurrence_ms in occurrences {
+            let trigger_ms = occurrence_ms.saturating_sub(offset_ms);
+            if trigger_ms <= now || occurrence_ms > horizon {
+                continue;
+            }
+            desired.push(ReminderRequest {
+                id: format!("nest-event-{}-{occurrence_ms}", event_id.0),
+                event_id,
+                trigger_ms,
+                title: event.title.clone(),
+            });
+        }
+    }
+
+    desired.sort_by(|a, b| (a.trigger_ms, &a.id).cmp(&(b.trigger_ms, &b.id)));
+    desired.truncate(MAX_PENDING);
+    scheduler.cancel_all()?;
+    for request in &desired {
+        scheduler.schedule(request)?;
+    }
+    Ok(ReminderStatus::Ready)
+}
+
+fn offset_milliseconds(offset: ReminderOffset) -> Option<i64> {
+    match offset {
+        ReminderOffset::Disabled => None,
+        ReminderOffset::AtStart => Some(0),
+        ReminderOffset::Minutes5 => Some(5 * 60 * 1000),
+        ReminderOffset::Minutes15 => Some(15 * 60 * 1000),
+        ReminderOffset::Hour1 => Some(60 * 60 * 1000),
+        ReminderOffset::Day1 => Some(24 * 60 * 60 * 1000),
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Default)]
+struct RecordingScheduler {
+    scheduled: Vec<ReminderRequest>,
+    operations: Vec<Operation>,
+    fail: bool,
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+enum Operation {
+    CancelAll,
+    Schedule,
+}
+
+#[cfg(test)]
+impl ReminderScheduler for RecordingScheduler {
+    fn request_permission(&mut self) -> ReminderStatus {
+        ReminderStatus::Ready
+    }
+
+    fn cancel_all(&mut self) -> Result<(), ReminderError> {
+        self.operations.push(Operation::CancelAll);
+        if self.fail {
+            return Err(ReminderError::Native("test failure".to_string()));
+        }
+        Ok(())
+    }
+
+    fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError> {
+        self.operations.push(Operation::Schedule);
+        if self.fail {
+            return Err(ReminderError::Native("test failure".to_string()));
+        }
+        self.scheduled.push(request.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nest_core::model::EventDraft;
+
+    #[test]
+    fn future_timed_event_schedules_one_request() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(id, event(now + 3_600_000, false, None));
+        let mut settings = settings_with(id, ReminderOffset::Minutes15);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert_eq!(scheduler.scheduled.len(), 1);
+        assert_eq!(scheduler.scheduled[0].trigger_ms, now + 2_700_000);
+    }
+
+    #[test]
+    fn disabled_and_all_day_events_schedule_nothing() {
+        let now: i64 = 1_700_000_000_000;
+        let disabled_id = RecordId(1);
+        let all_day_id = RecordId(2);
+        let household = household_with(
+            disabled_id,
+            event(now + 3_600_000, false, None),
+        );
+        let mut household = household;
+        household
+            .upsert_event(
+                &mut nest_core::clock::Clock::new(nest_core::clock::DeviceId(1), None),
+                now as u64,
+                all_day_id,
+                event(now + 7_200_000, true, None),
+            )
+            .unwrap();
+        let mut settings = settings_with(disabled_id, ReminderOffset::Disabled);
+        settings.set_reminder(all_day_id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert!(scheduler.scheduled.is_empty());
+    }
+
+    #[test]
+    fn past_trigger_is_skipped() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(id, event(now + 5 * 60_000, false, None));
+        let mut settings = settings_with(id, ReminderOffset::Minutes15);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert!(scheduler.scheduled.is_empty());
+    }
+
+    #[test]
+    fn recurring_event_expands_in_event_zone() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(
+            id,
+            event(
+                now + 3_600_000,
+                false,
+                Some(nest_core::recurrence::Recurrence {
+                    freq: nest_core::recurrence::Frequency::Weekly,
+                    until_ms: Some(now + 22 * 86_400_000),
+                }),
+            ),
+        );
+        let mut settings = settings_with(id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert_eq!(scheduler.scheduled.len(), 4);
+    }
+
+    #[test]
+    fn reconciliation_cancels_before_upserting_and_is_idempotent() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(id, event(now + 3_600_000, false, None));
+        let mut settings = settings_with(id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert!(matches!(
+            scheduler.operations.as_slice(),
+            [Operation::CancelAll, Operation::Schedule]
+        ));
+        let first = scheduler.scheduled.clone();
+        scheduler.operations.clear();
+        scheduler.scheduled.clear();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert_eq!(scheduler.scheduled, first);
+        assert!(matches!(
+            scheduler.operations.as_slice(),
+            [Operation::CancelAll, Operation::Schedule]
+        ));
+    }
+
+    #[test]
+    fn deleted_or_unknown_event_preferences_are_removed() {
+        let now: i64 = 1_700_000_000_000;
+        let live_id = RecordId(1);
+        let deleted_id = RecordId(2);
+        let household = household_with(live_id, event(now + 3_600_000, false, None));
+        let mut settings = settings_with(live_id, ReminderOffset::AtStart);
+        settings.set_reminder(deleted_id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert_eq!(settings.reminder(deleted_id), None);
+        assert_eq!(settings.reminder(live_id), Some(ReminderOffset::AtStart));
+    }
+
+    #[test]
+    fn only_earliest_64_requests_are_scheduled() {
+        let now: i64 = 1_700_000_000_000;
+        let mut household = Household::default();
+        let mut clock = nest_core::clock::Clock::new(nest_core::clock::DeviceId(1), None);
+        let mut settings = Settings::first_run();
+        for n in 1..=65 {
+            let id = RecordId(n);
+            household
+                .upsert_event(
+                    &mut clock,
+                now as u64,
+                    id,
+                    event(now + n as i64 * 60_000, false, None),
+                )
+                .unwrap();
+            settings.set_reminder(id, ReminderOffset::AtStart);
+        }
+        let mut scheduler = RecordingScheduler::default();
+
+        reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler).unwrap();
+
+        assert_eq!(scheduler.scheduled.len(), 64);
+        assert_eq!(
+            scheduler.scheduled.last().unwrap().trigger_ms,
+            now + 64 * 60_000
+        );
+    }
+
+    #[test]
+    fn scheduler_error_is_returned() {
+        let now: i64 = 1_700_000_000_000;
+        let id = RecordId(1);
+        let household = household_with(id, event(now + 3_600_000, false, None));
+        let mut settings = settings_with(id, ReminderOffset::AtStart);
+        let mut scheduler = RecordingScheduler {
+            fail: true,
+            ..RecordingScheduler::default()
+        };
+
+        let result = reconcile_reminders(&household, &mut settings, now as u64, &mut scheduler);
+
+        assert!(result.is_err());
+    }
+
+    fn event(start_ms: i64, all_day: bool, recurrence: Option<nest_core::recurrence::Recurrence>) -> EventDraft {
+        EventDraft {
+            title: "Dinner".to_string(),
+            start_ms,
+            end_ms: start_ms + 3_600_000,
+            all_day,
+            zone: "UTC".to_string(),
+            notes: String::new(),
+            location: String::new(),
+            recurrence,
+        }
+    }
+
+    fn household_with(id: RecordId, draft: EventDraft) -> Household {
+        let mut household = Household::default();
+        household
+            .upsert_event(
+                &mut nest_core::clock::Clock::new(nest_core::clock::DeviceId(1), None),
+                1_700_000_000_000,
+                id,
+                draft,
+            )
+            .unwrap();
+        household
+    }
+
+    fn settings_with(id: RecordId, offset: ReminderOffset) -> Settings {
+        let mut settings = Settings::first_run();
+        settings.set_reminder(id, offset);
+        settings
+    }
+}

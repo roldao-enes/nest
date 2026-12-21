@@ -1120,6 +1120,7 @@ fn paired_settings(addr: &str) -> Settings {
         key_hex: "aa".repeat(32),
         last_sync_ms: None,
         last_stamp: None,
+        reminders: std::collections::BTreeMap::new(),
     }
 }
 

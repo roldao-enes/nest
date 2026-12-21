@@ -20,6 +20,7 @@ slint::include_modules!();
 
 pub mod sync_client;
 pub mod viewmodel;
+pub mod reminders;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
