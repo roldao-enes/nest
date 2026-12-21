@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
 import { EventRow, OverviewDayData } from "calendar.slint";
+import { Icons } from "icons.slint";
 import { TaskRow } from "tasks.slint";
-import { ErrorBanner, PageTitle, SectionTitle, Theme } from "theme.slint";
+import { ErrorBanner, IconButton, SectionTitle, Theme } from "theme.slint";
 
 // Seven-day household at-a-glance: upcoming events grouped by day plus open tasks.
 export component OverviewScreen inherits Rectangle {
@@ -24,10 +25,6 @@ export component OverviewScreen inherits Rectangle {
             padding: Theme.space-lg;
             spacing: Theme.space-md;
             alignment: start;
-
-            PageTitle {
-                text: "Overview";
-            }
 
             if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
@@ -166,10 +163,10 @@ export component OverviewScreen inherits Rectangle {
                         }
                     }
 
-                    Button {
-                        text: Theme.icon-edit;
-                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
-                        width: 56px;
+                    IconButton {
+                        icon: Icons.edit;
+                        label: "Edit " + row.title + " (task " + row.id + ")";
+                        width: 48px;
                         height: 48px;
                         clicked => { root.edit-task(row.id); }
                     }

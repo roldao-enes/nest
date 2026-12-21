@@ -1,11 +1,70 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
+import { HorizontalBox, VerticalBox } from "std-widgets.slint";
 import { CalendarScreen, DayCell, EventRow, OverviewDayData } from "calendar.slint";
 import { EventEditor } from "event_editor.slint";
+import { Icons } from "icons.slint";
 import { OverviewScreen } from "overview.slint";
 import { SettingsScreen } from "settings.slint";
 import { TaskEditor, TaskRow, TasksScreen } from "tasks.slint";
-import { Theme } from "theme.slint";
+import { IconButton, Theme } from "theme.slint";
+
+// One bottom-bar tab: flat, icon over label, with an accent edge when selected.
+component Tab inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active: false;
+    callback activated();
+
+    background: touch.pressed ? Theme.accent-soft : (touch.has-hover ? Theme.surface-muted : transparent);
+
+    VerticalLayout {
+        alignment: center;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 1px;
+
+        HorizontalLayout {
+            height: Theme.icon-size;
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                colorize: root.active ? Theme.accent : Theme.text-secondary;
+                accessible-role: none;
+            }
+        }
+
+        Text {
+            text: root.label;
+            width: 100%;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.text-secondary;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    Rectangle {
+        visible: root.active;
+        x: 12px;
+        y: 0;
+        height: 3px;
+        width: parent.width - 24px;
+        background: Theme.accent;
+        border-radius: 1.5px;
+    }
+
+    touch := TouchArea {
+        accessible-role: tab;
+        accessible-label: root.label;
+        accessible-action-default => { root.activated(); }
+        clicked => { root.activated(); }
+    }
+}
 
 export component MainWindow inherits Window {
     title: "Nest";
@@ -67,6 +126,7 @@ export component MainWindow inherits Window {
             ? Theme.accent
             : (root.sync-status == "" ? Theme.text-secondary : Theme.danger));
 
+    property <length> tab-width: min(root.width, Theme.page-max-width) / 4;
     callback save-settings();
     callback select-day(string);
     callback shift-month(int);
@@ -87,28 +147,29 @@ export component MainWindow inherits Window {
 
     VerticalBox {
         spacing: 0px;
+        padding: 0px;
 
         Rectangle {
-            height: 64px;
+            height: 52px;
             background: Theme.surface;
 
             HorizontalBox {
                 padding-left: Theme.space-md;
                 padding-right: Theme.space-md;
-                padding-top: Theme.space-sm;
-                padding-bottom: Theme.space-sm;
+                padding-top: 4px;
+                padding-bottom: 4px;
                 spacing: Theme.space-sm;
 
                 Text {
                     text: "Nest";
-                    font-size: 20px;
+                    font-size: 18px;
                     font-weight: 700;
                     color: Theme.text;
                     vertical-alignment: center;
                 }
 
-                    Text {
-                        text: root.sync-status-label;
+                Text {
+                    text: root.sync-status-label;
                     color: root.sync-status-color;
                     font-size: Theme.caption-size;
                     vertical-alignment: center;
@@ -116,11 +177,11 @@ export component MainWindow inherits Window {
                     overflow: elide;
                 }
 
-                Button {
-                    text: Theme.icon-refresh;
-                    accessible-label: "Refresh sync";
-                    height: Theme.touch-target;
-                    width: Theme.touch-target;
+                IconButton {
+                    icon: Icons.refresh;
+                    label: "Refresh sync";
+                    width: 44px;
+                    height: 44px;
                     enabled: root.sync-status != "Syncing…";
                     clicked => { root.sync-now(); }
                 }
@@ -213,44 +274,46 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 64px;
+            height: 56px;
             background: Theme.surface;
+            accessible-role: tab-list;
 
-            HorizontalBox {
-                padding: Theme.space-sm;
-                spacing: Theme.space-sm;
+            HorizontalLayout {
+                x: max(0px, (root.width - Theme.page-max-width) / 2);
+                width: min(root.width, Theme.page-max-width);
+                spacing: 0;
 
-                Button {
-                    text: "⌂ Overview";
-                    accessible-label: "Overview";
-                    primary: root.current-tab == 0;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 0; }
+                Tab {
+                    icon: Icons.overview;
+                    label: "Overview";
+                    active: root.current-tab == 0;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.current-tab = 0; }
                 }
-                Button {
-                    text: "▦ Calendar";
-                    accessible-label: "Calendar";
-                    primary: root.current-tab == 1;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 1; }
+                Tab {
+                    icon: Icons.calendar;
+                    label: "Calendar";
+                    active: root.current-tab == 1;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.current-tab = 1; }
                 }
-                Button {
-                    text: "☑ Tasks";
-                    accessible-label: "Tasks";
-                    primary: root.current-tab == 2;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 2; }
+                Tab {
+                    icon: Icons.tasks;
+                    label: "Tasks";
+                    active: root.current-tab == 2;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.current-tab = 2; }
                 }
-                Button {
-                    text: "⚙ Settings";
-                    accessible-label: "Settings";
-                    primary: root.current-tab == 3;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 3; }
+                Tab {
+                    icon: Icons.settings;
+                    label: "Settings";
+                    active: root.current-tab == 3;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.current-tab = 3; }
                 }
             }
 

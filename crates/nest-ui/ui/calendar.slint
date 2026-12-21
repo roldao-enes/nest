@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
-import { ErrorBanner, PageTitle, SectionTitle, Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ErrorBanner, SectionTitle, Theme } from "theme.slint";
 
 export struct EventRow {
     id: int,
@@ -20,6 +21,7 @@ export struct DayCell {
     date: string,
     day: int,
     has-events: bool,
+    in-month: bool,
 }
 
 // Month grid with event dots, week strip, day list and an add button.
@@ -42,31 +44,29 @@ export component CalendarScreen inherits Rectangle {
     ScrollView {
         VerticalBox {
             padding: Theme.space-md;
-            spacing: Theme.space-md;
+            spacing: Theme.space-sm;
             alignment: start;
 
-            PageTitle {
-                text: "Calendar";
-            }
-
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
             HorizontalBox {
-                height: 48px;
+                height: 40px;
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: Theme.icon-previous;
+                    icon: Icons.previous;
+                    icon-size: Theme.icon-size-sm;
+                    colorize-icon: true;
                     accessible-label: "Previous month";
-                    width: 48px;
-                    height: 48px;
+                    width: 40px;
+                    height: 40px;
                     clicked => { root.shift-month(-1); }
                 }
                 Text {
                     text: root.month-title;
-                    font-size: 18px;
+                    font-size: 16px;
                     font-weight: 600;
                     color: Theme.text;
                     horizontal-alignment: center;
@@ -74,16 +74,18 @@ export component CalendarScreen inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 Button {
-                    text: Theme.icon-next;
+                    icon: Icons.next;
+                    icon-size: Theme.icon-size-sm;
+                    colorize-icon: true;
                     accessible-label: "Next month";
-                    width: 48px;
-                    height: 48px;
+                    width: 40px;
+                    height: 40px;
                     clicked => { root.shift-month(1); }
                 }
             }
 
             HorizontalBox {
-                height: 20px;
+                height: 18px;
                 Text {
                     text: "Mon";
                     font-size: 12px;
@@ -146,19 +148,18 @@ export component CalendarScreen inherits Rectangle {
                 spacing: 0px;
 
                 for row in 6 : HorizontalBox {
-                    height: 48px;
+                    height: 40px;
                     spacing: 0px;
 
                     for col in 7 : Rectangle {
                         property <int> cell-index: row * 7 + col;
-                        property <int> day-index: cell-index - root.month-start-offset;
 
-                        height: 48px;
+                        height: 40px;
                         horizontal-stretch: 1;
                         background: transparent;
 
-                        if day-index >= 0 && day-index < root.month-days.length : Rectangle {
-                            property <DayCell> cell-data: root.month-days[day-index];
+                        if cell-index < root.month-days.length : Rectangle {
+                            property <DayCell> cell-data: root.month-days[cell-index];
 
                             x: 0;
                             y: 0;
@@ -169,24 +170,24 @@ export component CalendarScreen inherits Rectangle {
 
                             VerticalBox {
                                 alignment: center;
-                                spacing: 2px;
+                                spacing: 1px;
 
                                 Text {
                                     text: cell-data.day;
-                                    font-size: 16px;
+                                    font-size: 14px;
                                     color: cell-data.date == root.selected-day
                                         ? Theme.accent-text
-                                        : Theme.text;
+                                        : (cell-data.in-month ? Theme.text : Theme.text-tertiary);
                                     horizontal-alignment: center;
                                 }
                                 Rectangle {
-                                    width: 6px;
-                                    height: 6px;
-                                    border-radius: 3px;
+                                    width: 5px;
+                                    height: 5px;
+                                    border-radius: 2.5px;
                                     background: cell-data.has-events
                                         ? (cell-data.date == root.selected-day
                                             ? Theme.accent-text
-                                            : Theme.accent)
+                                            : (cell-data.in-month ? Theme.accent : Theme.text-tertiary))
                                         : transparent;
                                 }
                             }
@@ -194,6 +195,7 @@ export component CalendarScreen inherits Rectangle {
                             TouchArea {
                                 accessible-role: button;
                                 accessible-label: cell-data.date;
+                                accessible-action-default => { root.select-day(cell-data.date); }
                                 clicked => { root.select-day(cell-data.date); }
                             }
                         }
@@ -206,7 +208,7 @@ export component CalendarScreen inherits Rectangle {
             }
 
             if root.day-events.length == 0 : Rectangle {
-                height: 64px;
+                height: 52px;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -226,7 +228,7 @@ export component CalendarScreen inherits Rectangle {
             }
 
             for row in root.day-events : Rectangle {
-                height: 64px;
+                height: 56px;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -236,8 +238,8 @@ export component CalendarScreen inherits Rectangle {
                 drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 VerticalBox {
-                    padding: Theme.space-md;
-                    spacing: 4px;
+                    padding: Theme.space-sm;
+                    spacing: 2px;
                     alignment: center;
 
                     Text {
@@ -258,12 +260,16 @@ export component CalendarScreen inherits Rectangle {
                 TouchArea {
                     accessible-role: button;
                     accessible-label: row.title + ", " + row.time + " (event " + row.id + ")";
+                    accessible-action-default => { root.edit-event(row.id); }
                     clicked => { root.edit-event(row.id); }
                 }
             }
 
             Button {
-                text: Theme.icon-add + "  Add event";
+                icon: Icons.add;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
+                text: "Add event";
                 accessible-label: "Add event";
                 primary: true;
                 height: 48px;

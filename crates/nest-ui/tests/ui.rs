@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Headless UI tests: run the real windows against Slint's testing backend (no display needed).
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use nest_core::clock::{Clock, DeviceId, MAX_SKEW_MS};
 use nest_core::model::{EventDraft, Person, RecordId};
 use nest_core::{Household, Settings, Store};
@@ -381,6 +381,39 @@ fn main_window_exposes_accessible_shell_controls() {
 }
 
 #[test]
+fn shell_tabs_fit_within_minimum_width() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 640.0));
+
+    let mut spans = Vec::new();
+    for label in ["Overview", "Calendar", "Tasks", "Settings"] {
+        let tab = ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+            .unwrap_or_else(|| panic!("missing {label} tab"));
+        let pos = tab.absolute_position();
+        let size = tab.size();
+        assert!(
+            pos.x >= 0.0 && pos.x + size.width <= 360.0,
+            "{label} tab overflows the 360px window: x={} width={}",
+            pos.x,
+            size.width
+        );
+        spans.push((pos.x, pos.x + size.width));
+    }
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for pair in spans.windows(2) {
+        assert!(
+            pair[0].1 <= pair[1].0,
+            "tabs overlap: {:?} and {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+}
+
+#[test]
 fn shell_exposes_compact_actions_and_sync_timestamp() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();
@@ -621,6 +654,36 @@ fn calendar_controls_and_errors_are_accessible() {
         .expect("add event button");
     add.invoke_accessible_default_action();
     assert!(ui.get_editor_open());
+}
+
+#[test]
+fn clicking_an_adjacent_month_day_switches_month() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+    assert_eq!(ui.get_view_month().as_str(), "2027-05");
+
+    let previous_day = ElementHandle::find_by_accessible_label(&ui, "2027-04-30")
+        .next()
+        .expect("previous month day");
+    previous_day.invoke_accessible_default_action();
+    assert_eq!(ui.get_view_month().as_str(), "2027-04");
+    assert_eq!(ui.get_selected_day().as_str(), "2027-04-30");
+    assert!(has_accessible_label(&ui, "Events on the 30th"));
+
+    let next_day = ElementHandle::find_by_accessible_label(&ui, "2027-05-02")
+        .next()
+        .expect("next month day");
+    next_day.invoke_accessible_default_action();
+    assert_eq!(ui.get_view_month().as_str(), "2027-05");
+    assert_eq!(ui.get_selected_day().as_str(), "2027-05-02");
 }
 
 #[test]

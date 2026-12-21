@@ -128,7 +128,13 @@ fn iso_date(date: Date) -> String {
     format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
 }
 
-fn day_cell(household: &Household, date: Date, tz: &TimeZone, zone_name: &str) -> DayCell {
+fn day_cell(
+    household: &Household,
+    date: Date,
+    tz: &TimeZone,
+    zone_name: &str,
+    in_month: bool,
+) -> DayCell {
     let year = i32::from(date.year());
     let month = u8::try_from(date.month()).unwrap_or(1);
     let day_of_month = u8::try_from(date.day()).unwrap_or(1);
@@ -137,6 +143,7 @@ fn day_cell(household: &Household, date: Date, tz: &TimeZone, zone_name: &str) -
         day: i32::from(date.day()),
         has_events: !events_for_day_in(household, (year, month, day_of_month), tz, zone_name)
             .is_empty(),
+        in_month,
     }
 }
 
@@ -158,10 +165,41 @@ pub fn month_cells(household: &Household, year: i32, month: u8, zone: &str) -> V
     let mut cells = Vec::new();
     let mut date = first;
     loop {
-        cells.push(day_cell(household, date, &tz, zone_name));
+        cells.push(day_cell(household, date, &tz, zone_name, true));
         if date == last {
             break;
         }
+        let Ok(next) = date.tomorrow() else {
+            break;
+        };
+        date = next;
+    }
+    cells
+}
+
+/// Six Monday-first weeks covering `year`-`month`, including the overlap days from the previous
+/// and next months. Days outside the view month have `in_month = false`. An invalid year or month
+/// yields no cells; an unknown zone falls back to UTC.
+pub fn month_grid(household: &Household, year: i32, month: u8, zone: &str) -> Vec<DayCell> {
+    let (tz, zone_name) = resolve_zone(zone);
+    let Ok(year) = i16::try_from(year) else {
+        return Vec::new();
+    };
+    let Ok(month) = i8::try_from(month) else {
+        return Vec::new();
+    };
+    let Ok(first) = Date::new(year, month, 1) else {
+        return Vec::new();
+    };
+    let offset = i64::from(first.weekday().to_monday_zero_offset());
+    let Ok(start) = first.checked_add(Span::new().days(-offset)) else {
+        return Vec::new();
+    };
+    let mut cells = Vec::with_capacity(42);
+    let mut date = start;
+    for _ in 0..42 {
+        let in_month = date.year() == year && date.month() == month;
+        cells.push(day_cell(household, date, &tz, zone_name, in_month));
         let Ok(next) = date.tomorrow() else {
             break;
         };
@@ -185,7 +223,7 @@ pub fn week_days(household: &Household, selected_day: (i32, u8, u8), zone: &str)
     let mut cells = Vec::with_capacity(7);
     let mut date = monday;
     for index in 0..7 {
-        cells.push(day_cell(household, date, &tz, zone_name));
+        cells.push(day_cell(household, date, &tz, zone_name, true));
         if index < 6 {
             let Ok(next) = date.tomorrow() else {
                 return Vec::new();
@@ -551,6 +589,45 @@ mod tests {
         assert_eq!(month_cells(&household, 2027, 4, "UTC").len(), 30);
         assert!(month_cells(&household, 2027, 0, "UTC").is_empty());
         assert!(month_cells(&household, 2027, 13, "UTC").is_empty());
+    }
+
+    #[test]
+    fn month_grid_includes_adjacent_month_days() {
+        let mut household = Household::default();
+        let mut clock = Clock::new(DeviceId(1), None);
+        let start = ms(LISBON, 2027, 6, 2, 9, 0);
+        household
+            .upsert_event(
+                &mut clock,
+                NOW,
+                RecordId(1),
+                event("Picnic", start, start + 60 * 60 * 1000, LISBON),
+            )
+            .unwrap();
+
+        let cells = month_grid(&household, 2027, 5, LISBON);
+        assert_eq!(cells.len(), 42);
+        // May 2027 starts on a Saturday, so the grid opens on Monday 26 April.
+        assert_eq!(cells[0].date.as_str(), "2027-04-26");
+        assert!(!cells[0].in_month);
+        assert_eq!(cells[4].date.as_str(), "2027-04-30");
+        assert!(!cells[4].in_month);
+        assert_eq!(cells[5].date.as_str(), "2027-05-01");
+        assert!(cells[5].in_month);
+        assert_eq!(cells[35].date.as_str(), "2027-05-31");
+        assert!(cells[35].in_month);
+        assert_eq!(cells[36].date.as_str(), "2027-06-01");
+        assert!(!cells[36].in_month);
+        assert_eq!(cells[41].date.as_str(), "2027-06-06");
+        assert!(!cells[41].in_month);
+        let flagged: Vec<_> = cells
+            .iter()
+            .filter(|c| c.has_events)
+            .map(|c| c.date.to_string())
+            .collect();
+        assert_eq!(flagged, vec!["2027-06-02"]);
+        assert!(month_grid(&household, 2027, 0, "UTC").is_empty());
+        assert!(month_grid(&household, 2027, 13, "UTC").is_empty());
     }
 
     #[test]

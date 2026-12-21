@@ -871,7 +871,7 @@ fn refresh_calendar(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let (month_days, day_events) = {
         let state = state.borrow();
         let month_days = match month {
-            Some((year, month)) => viewmodel::month_cells(&state.household, year, month, &zone),
+            Some((year, month)) => viewmodel::month_grid(&state.household, year, month, &zone),
             None => Vec::new(),
         };
         let day_events = match selected {

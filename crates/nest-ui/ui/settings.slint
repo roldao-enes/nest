@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
-import { ErrorBanner, FieldLabel, PageTitle, SectionTitle, Theme } from "theme.slint";
+import { ErrorBanner, FieldLabel, SectionTitle, Theme } from "theme.slint";
 
 export component SettingsScreen inherits Rectangle {
     in-out property <bool> me-is-b: false;
@@ -19,10 +19,6 @@ export component SettingsScreen inherits Rectangle {
             padding: Theme.space-lg;
             spacing: Theme.space-md;
             alignment: start;
-
-            PageTitle {
-                text: "Settings";
-            }
 
             SectionTitle {
                 text: "Household";
@@ -105,7 +101,7 @@ export component SettingsScreen inherits Rectangle {
                 }
             }
 
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 

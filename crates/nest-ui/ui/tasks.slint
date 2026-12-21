@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
-import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { DestructiveButton, ErrorBanner, FieldLabel, IconButton, PageTitle, Theme } from "theme.slint";
 
 export struct TaskRow {
     id: int,
@@ -28,19 +29,17 @@ export component TasksScreen inherits Rectangle {
             spacing: Theme.space-md;
             alignment: start;
 
-            PageTitle {
-                text: "Tasks";
-            }
-
             Button {
+                icon: Icons.add;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
                 text: "Add task";
-                primary: true;
                 height: 48px;
                 horizontal-stretch: 1;
                 clicked => { root.new-task(); }
             }
 
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
@@ -113,17 +112,18 @@ export component TasksScreen inherits Rectangle {
                         }
                     }
 
-                    Button {
-                        text: Theme.icon-edit;
-                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
-                        width: 56px;
+                    IconButton {
+                        icon: Icons.edit;
+                        label: "Edit " + row.title + " (task " + row.id + ")";
+                        width: 48px;
                         height: 48px;
                         clicked => { root.edit-task(row.id); }
                     }
-                    DestructiveButton {
-                        text: Theme.icon-delete;
-                        accessible-label: "Delete " + row.title + " (task " + row.id + ")";
-                        width: 68px;
+                    IconButton {
+                        icon: Icons.delete;
+                        label: "Delete " + row.title + " (task " + row.id + ")";
+                        icon-color: Theme.danger;
+                        width: 48px;
                         height: 48px;
                         clicked => { root.delete-task(row.id); }
                     }
@@ -181,8 +181,10 @@ export component TaskEditor inherits Rectangle {
             }
 
             Button {
-                text: Theme.icon-disclosure + "  "
-                    + (root.details-expanded ? "Hide details" : "More details");
+                icon: root.details-expanded ? Icons.disclosure-open : Icons.disclosure;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
+                text: root.details-expanded ? "Hide details" : "More details";
                 accessible-label: root.details-expanded ? "Hide details" : "More details";
                 height: 48px;
                 horizontal-stretch: 1;
@@ -239,12 +241,13 @@ export component TaskEditor inherits Rectangle {
                 }
             }
 
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
             if root.task-editor-id > 0 : DestructiveButton {
-                text: Theme.icon-delete + "  Delete";
+                icon: Icons.delete;
+                text: "Delete";
                 accessible-label: "Delete task";
                 height: 48px;
                 horizontal-stretch: 1;
@@ -256,7 +259,10 @@ export component TaskEditor inherits Rectangle {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: Theme.icon-back + "  Cancel";
+                    icon: Icons.back;
+                    icon-size: Theme.icon-size-sm;
+                    colorize-icon: true;
+                    text: "Cancel";
                     accessible-label: "Cancel";
                     height: 48px;
                     horizontal-stretch: 1;

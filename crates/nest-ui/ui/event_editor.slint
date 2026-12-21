@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Icons } from "icons.slint";
 import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
 
 // Full-screen form for creating and editing one event.
@@ -85,8 +86,10 @@ export component EventEditor inherits Rectangle {
             }
 
             Button {
-                text: Theme.icon-disclosure + "  "
-                    + (root.details-expanded ? "Hide details" : "More details");
+                icon: root.details-expanded ? Icons.disclosure-open : Icons.disclosure;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
+                text: root.details-expanded ? "Hide details" : "More details";
                 accessible-label: root.details-expanded ? "Hide details" : "More details";
                 height: 48px;
                 horizontal-stretch: 1;
@@ -152,12 +155,13 @@ export component EventEditor inherits Rectangle {
                 }
             }
 
-            ErrorBanner {
+            if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
             if root.editor-id > 0 : DestructiveButton {
-                text: Theme.icon-delete + "  Delete";
+                icon: Icons.delete;
+                text: "Delete";
                 accessible-label: "Delete event";
                 height: 48px;
                 horizontal-stretch: 1;
@@ -169,7 +173,10 @@ export component EventEditor inherits Rectangle {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: Theme.icon-back + "  Cancel";
+                    icon: Icons.back;
+                    icon-size: Theme.icon-size-sm;
+                    colorize-icon: true;
+                    text: "Cancel";
                     accessible-label: "Cancel";
                     height: 48px;
                     horizontal-stretch: 1;
