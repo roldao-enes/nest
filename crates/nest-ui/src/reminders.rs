@@ -100,7 +100,7 @@ impl AndroidScheduler {
         ) -> Result<R, jni::errors::Error>,
     ) -> Result<R, jni::errors::Error> {
         let vm = jni::JavaVM::singleton()?;
-        let bridge = self.bridge.as_obj();
+        let bridge = self.bridge.as_obj().clone();
         vm.attach_current_thread(|env| {
             let class = env.cast_local::<jni::objects::JClass>(bridge)?;
             f(env, class)
