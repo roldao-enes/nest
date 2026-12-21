@@ -41,7 +41,13 @@ export component CalendarScreen inherits Rectangle {
 
     background: Theme.background;
 
+    VerticalBox {
+        spacing: 0px;
+        padding: 0px;
+
     ScrollView {
+        vertical-stretch: 1;
+
         VerticalBox {
             padding-left: Theme.page-gutter;
             padding-right: Theme.page-gutter;
@@ -239,9 +245,10 @@ export component CalendarScreen inherits Rectangle {
             for row in root.day-events : Rectangle {
                 height: 56px;
                 background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
+                border-width: event-focus.has-focus ? Theme.focus-ring-width : 1px;
+                border-color: event-focus.has-focus ? Theme.accent : Theme.border;
                 border-radius: Theme.radius-md;
+                forward-focus: event-focus;
 
                 VerticalBox {
                     padding: Theme.space-sm;
@@ -263,13 +270,44 @@ export component CalendarScreen inherits Rectangle {
                     }
                 }
 
-                TouchArea {
+                event-touch := TouchArea {
                     accessible-role: button;
                     accessible-label: row.title + ", " + row.time + " (event " + row.id + ")";
                     accessible-action-default => { root.edit-event(row.id); }
                     clicked => { root.edit-event(row.id); }
                 }
+
+                event-focus := FocusScope {
+                    x: 0;
+                    width: 0;
+                    key-pressed(event) => {
+                        if (event.text == Key.Space || event.text == Key.Return) {
+                            event-touch.clicked();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
             }
+        }
+    }
+
+    Rectangle {
+        height: Theme.touch-target + 2 * Theme.space-md;
+        background: Theme.surface;
+
+        Rectangle {
+            y: 0;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.space-md;
+            padding-bottom: Theme.space-md;
 
             Button {
                 icon: Icons.add;
@@ -283,5 +321,6 @@ export component CalendarScreen inherits Rectangle {
                 clicked => { root.new-event(); }
             }
         }
+    }
     }
 }

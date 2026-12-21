@@ -598,10 +598,20 @@ fn settings_and_task_actions_are_clear() {
         &ui,
         &format!("Edit Buy milk (task {task_id})")
     ));
-    assert!(has_accessible_label(
+    assert!(!has_accessible_label(
         &ui,
         &format!("Delete Buy milk (task {task_id})")
     ));
+    let row = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {task_id})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("task row action");
+    row.invoke_accessible_default_action();
+    assert!(ui.get_task_editor_open());
+    assert!(has_accessible_label(&ui, "Delete task"));
+    ui.invoke_cancel_task_edit();
 
     let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
         .next()
@@ -712,10 +722,19 @@ fn tasks_screen_exposes_accessible_row_actions() {
         &ui,
         &format!("Edit Buy milk (task {id})")
     ));
-    assert!(has_accessible_label(
+    assert!(!has_accessible_label(
         &ui,
         &format!("Delete Buy milk (task {id})")
     ));
+    let row = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {id})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("task row action");
+    row.invoke_accessible_default_action();
+    assert!(ui.get_task_editor_open());
+    assert!(has_accessible_label(&ui, "Delete task"));
 }
 
 #[test]
@@ -1450,11 +1469,22 @@ fn repeated_rows_have_unique_accessible_actions_and_task_checkbox_works() {
             &ui,
             &format!("Edit Buy milk (task {id})")
         ));
-        assert!(has_accessible_label(
+        assert!(!has_accessible_label(
             &ui,
             &format!("Delete Buy milk (task {id})")
         ));
     }
+    let first = task_ids[0];
+    let row = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {first})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("task row action");
+    row.invoke_accessible_default_action();
+    assert!(ui.get_task_editor_open());
+    assert!(has_accessible_label(&ui, "Delete task"));
+    ui.invoke_cancel_task_edit();
 
     let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
         .next()
@@ -1644,4 +1674,51 @@ fn app_bar_aligns_with_content_column_at_wide_width() {
         cpos.x,
         cpos.x + csize.width
     );
+}
+
+#[test]
+fn task_row_opens_editor_and_delete_lives_in_editor() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.invoke_save_task();
+    let id = ui.get_task_rows().iter().next().expect("task").id;
+
+    let row = ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {id})"))
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("task row action");
+    assert!(row.size().width >= 200.0, "task row target is only {}", row.size().width);
+    assert!(!has_accessible_label(&ui, &format!("Delete Buy milk (task {id})")));
+    row.invoke_accessible_default_action();
+    assert!(ui.get_task_editor_open());
+    assert!(has_accessible_label(&ui, "Delete task"));
+}
+
+#[test]
+fn calendar_add_event_stays_visible_at_minimum_height() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 480.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+
+    let add = ElementHandle::find_by_accessible_label(&ui, "Add event")
+        .next()
+        .expect("add event");
+    let pos = add.absolute_position();
+    let size = add.size();
+    let tab_bar_top = 480.0 - 56.0;
+    assert!(pos.y + size.height <= tab_bar_top, "Add event bottom {} overlaps tab bar at {}", pos.y + size.height, tab_bar_top);
 }

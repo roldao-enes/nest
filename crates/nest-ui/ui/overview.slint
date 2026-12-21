@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
 import { EventRow, OverviewDayData } from "calendar.slint";
-import { Icons } from "icons.slint";
 import { TaskRow } from "tasks.slint";
-import { ErrorBanner, IconButton, SectionTitle, Theme } from "theme.slint";
+import { ErrorBanner, SectionTitle, Theme } from "theme.slint";
 
 // Seven-day household at-a-glance: upcoming events grouped by day plus open tasks.
 export component OverviewScreen inherits Rectangle {
@@ -64,9 +63,10 @@ export component OverviewScreen inherits Rectangle {
                 for event in day.events : Rectangle {
                     height: 64px;
                     background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
+                    border-width: event-focus.has-focus ? Theme.focus-ring-width : 1px;
+                    border-color: event-focus.has-focus ? Theme.accent : Theme.border;
                     border-radius: Theme.radius-md;
+                    forward-focus: event-focus;
 
                     VerticalBox {
                         padding: Theme.space-md;
@@ -88,11 +88,23 @@ export component OverviewScreen inherits Rectangle {
                         }
                     }
 
-                    TouchArea {
+                    event-touch := TouchArea {
                         accessible-role: button;
                         accessible-label: event.title + ", " + event.time + " (event " + event.id + ")";
                         accessible-action-default => { root.edit-event(event.id); }
                         clicked => { root.edit-event(event.id); }
+                    }
+
+                    event-focus := FocusScope {
+                        x: 0;
+                        width: 0;
+                        key-pressed(event) => {
+                            if (event.text == Key.Space || event.text == Key.Return) {
+                                event-touch.clicked();
+                                return accept;
+                            }
+                            return reject;
+                        }
                     }
                 }
             }
@@ -130,9 +142,17 @@ export component OverviewScreen inherits Rectangle {
                 for row in root.overview-tasks : Rectangle {
                     height: 64px;
                     background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
+                    border-width: task-focus.has-focus ? Theme.focus-ring-width : 1px;
+                    border-color: task-focus.has-focus ? Theme.accent : Theme.border;
                     border-radius: Theme.radius-md;
+                    forward-focus: task-focus;
+
+                    task-touch := TouchArea {
+                        accessible-role: button;
+                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
+                        accessible-action-default => { root.edit-task(row.id); }
+                        clicked => { root.edit-task(row.id); }
+                    }
 
                     HorizontalBox {
                         padding: Theme.space-sm;
@@ -168,13 +188,17 @@ export component OverviewScreen inherits Rectangle {
                                 overflow: elide;
                             }
                         }
+                    }
 
-                        IconButton {
-                            icon: Icons.edit;
-                            label: "Edit " + row.title + " (task " + row.id + ")";
-                            width: 48px;
-                            height: 48px;
-                            clicked => { root.edit-task(row.id); }
+                    task-focus := FocusScope {
+                        x: 0;
+                        width: 0;
+                        key-pressed(event) => {
+                            if (event.text == Key.Space || event.text == Key.Return) {
+                                task-touch.clicked();
+                                return accept;
+                            }
+                            return reject;
                         }
                     }
                 }

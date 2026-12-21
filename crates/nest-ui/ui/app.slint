@@ -282,7 +282,6 @@ export component MainWindow inherits Window {
                     error-text: root.error-text;
                     new-task => { root.new-task(); }
                     edit-task(id) => { root.edit-task(id); }
-                    delete-task(id) => { root.delete-task(id); }
                     toggle-task(id, done) => { root.toggle-task(id, done); }
                 }
                 if root.current-tab == 3 : SettingsScreen {
