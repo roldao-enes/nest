@@ -121,7 +121,8 @@ f0f8423 feat(ui): background sync with the home hub
 - Data model: UTC ms + IANA zone; per-field LWW with HLC; deletes are permanent
   tombstones; all created items are shared.
 - Sync is full-state: `request`/`serve_one` exchange 6-month event chunks plus tasks and
-  names; `PROTOCOL_VERSION = 1`; one 32-byte pairing key (64 hex chars).
+  names; `PROTOCOL_VERSION = 2`; one 32-byte pairing key (64 hex chars). Version 2
+  intentionally rejects older clients that cannot decode device-scoped 128-bit IDs.
 - UI state lives in `Rc<RefCell<AppState>>`; the worker thread only receives cloned
   `Household` + `Settings`, an `Arc<Mutex<SyncShared>>` (`in_flight`, `pending`) and a
   `slint::Weak<MainWindow>`. It returns through `slint::invoke_from_event_loop` calling

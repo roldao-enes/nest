@@ -1128,13 +1128,36 @@ fn refresh_overview(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
     let zone = ui.get_zone().to_string();
     let today_text = ui.get_today().to_string();
     let today = parse_iso_date(&today_text).unwrap_or_else(|| today_in(&zone));
-    let (days, tasks, has_events) = {
+    let (mut days, tasks, has_events) = {
         let state = state.borrow();
         let days = viewmodel::overview_days(&state.household, today, &zone);
         let has_events = days.iter().any(|day| !day.events.is_empty());
         let tasks = viewmodel::overview_tasks(&state.household, &zone);
         (days, tasks, has_events)
     };
+    {
+        let mut state = state.borrow_mut();
+        let live_ids: Vec<_> = state
+            .household
+            .live_events()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        for id in &live_ids {
+            if !state.event_handles.contains(id) {
+                state.event_handles.push(*id);
+            }
+        }
+        for day in &mut days {
+            for row in &mut day.events {
+                if let Some(index) = handle_index(row.id)
+                    && let Some(id) = live_ids.get(index)
+                {
+                    row.id = handle_for_id(&state.event_handles, *id);
+                }
+            }
+        }
+    }
     let days: Vec<OverviewDayData> = days
         .into_iter()
         .map(|day| OverviewDayData {
