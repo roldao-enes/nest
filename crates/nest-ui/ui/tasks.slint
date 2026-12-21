@@ -29,6 +29,10 @@ export component TasksScreen inherits Rectangle {
             spacing: Theme.space-md;
             alignment: start;
 
+            if root.error-text != "" : ErrorBanner {
+                text: root.error-text;
+            }
+
             Button {
                 icon: Icons.add;
                 icon-size: Theme.icon-size-sm;
@@ -37,10 +41,6 @@ export component TasksScreen inherits Rectangle {
                 height: 48px;
                 horizontal-stretch: 1;
                 clicked => { root.new-task(); }
-            }
-
-            if root.error-text != "" : ErrorBanner {
-                text: root.error-text;
             }
 
             if root.task-rows.length == 0 : Rectangle {

@@ -419,7 +419,7 @@ fn shell_exposes_compact_actions_and_sync_timestamp() {
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
 
-    ui.set_last_sync_text("2 minutes ago".into());
+    ui.set_last_sync_short("2 minutes ago".into());
     ui.set_sync_status("Synced".into());
 
     assert!(has_accessible_label(&ui, "Refresh sync"));
@@ -614,7 +614,7 @@ fn settings_and_task_actions_are_clear() {
         "Save",
         "Hostname or IP and port, e.g. 192.168.1.10:7777",
         "64 hex characters",
-        "Never synced",
+        "Not synced",
     ] {
         assert!(has_accessible_label(&ui, label), "missing label {label:?}");
     }
@@ -734,7 +734,7 @@ fn settings_screen_exposes_accessible_controls() {
         "Settings",
         "I am person B",
         "Save",
-        "Never synced",
+        "Not synced",
         "Hostname or IP and port, e.g. 192.168.1.10:7777",
         "64 hex characters",
     ] {
@@ -774,7 +774,7 @@ fn last_sync_text_says_never_on_first_run() {
     let dir = tempfile::tempdir().unwrap();
 
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
-    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+    assert_eq!(ui.get_last_sync_text().as_str(), "Not synced");
 }
 
 #[test]
@@ -1270,7 +1270,7 @@ fn unreachable_hub_shows_error_and_keeps_local_data() {
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
     wait_for_sync_status(&ui, "Cannot reach home hub");
     assert!(ui.get_sync_retry_pending());
-    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+    assert_eq!(ui.get_last_sync_text().as_str(), "Not synced");
 
     let reopened = Store::open(dir.path()).unwrap();
     let household = reopened.load_household().unwrap();
@@ -1368,7 +1368,7 @@ fn skewed_hub_reply_is_rejected_and_nothing_is_merged() {
     let ui = nest_ui::build_window(client_dir.path().into()).unwrap();
     wait_for_sync_status(&ui, "Clock is far off");
     assert!(ui.get_sync_retry_pending());
-    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+    assert_eq!(ui.get_last_sync_text().as_str(), "Not synced");
 
     let store = Store::open(client_dir.path()).unwrap();
     assert!(store.load_household().unwrap().live_events().is_empty());
@@ -1387,7 +1387,7 @@ fn last_synced_time_updates_only_on_success() {
 
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
     wait_for_sync_status(&ui, "Cannot reach home hub");
-    assert_eq!(ui.get_last_sync_text().as_str(), "Never synced");
+    assert_eq!(ui.get_last_sync_text().as_str(), "Not synced");
     assert_eq!(
         Store::open(dir.path())
             .unwrap()
@@ -1541,4 +1541,34 @@ fn calendar_controls_meet_touch_target() {
         size.width,
         size.height
     );
+}
+
+
+#[test]
+fn cancelling_editors_and_switching_tabs_clear_stale_errors() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+
+    ui.invoke_new_task();
+    ui.set_error_text("Title is required".into());
+    ui.invoke_cancel_task_edit();
+    assert_eq!(ui.get_error_text().as_str(), "");
+
+    ui.set_error_text("Invalid date".into());
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    assert_eq!(ui.get_error_text().as_str(), "");
+}
+
+#[test]
+fn sync_status_copy_uses_short_timestamp() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.set_last_sync_short("2 minutes ago".into());
+    ui.set_sync_status("Synced".into());
+    assert!(has_accessible_label(&ui, "Synced · 2 minutes ago"));
 }

@@ -98,6 +98,7 @@ export component MainWindow inherits Window {
     in-out property <string> hub-addr: "";
     in-out property <string> key-hex: "";
     in-out property <string> last-sync-text: "";
+    in-out property <string> last-sync-short: "";
     in-out property <string> sync-status: "";
     in-out property <bool> sync-retry-pending: false;
     in-out property <string> error-text: "";
@@ -135,8 +136,8 @@ export component MainWindow inherits Window {
     in-out property <int> current-tab: 0;
     property <string> sync-status-label: root.sync-status == ""
         ? "Not synced"
-        : (root.sync-status == "Synced" && root.last-sync-text != ""
-            ? "Synced · " + root.last-sync-text
+        : (root.sync-status == "Synced" && root.last-sync-short != ""
+            ? "Synced · " + root.last-sync-short
             : root.sync-status);
     property <brush> sync-status-color: root.sync-status == "Synced"
         ? Theme.success
@@ -307,7 +308,7 @@ export component MainWindow inherits Window {
                     active: root.current-tab == 0;
                     min-width: root.tab-width;
                     max-width: root.tab-width;
-                    activated => { root.current-tab = 0; }
+                    activated => { root.error-text = ""; root.current-tab = 0; }
                 }
                 Tab {
                     icon: Icons.calendar;
@@ -315,7 +316,7 @@ export component MainWindow inherits Window {
                     active: root.current-tab == 1;
                     min-width: root.tab-width;
                     max-width: root.tab-width;
-                    activated => { root.current-tab = 1; }
+                    activated => { root.error-text = ""; root.current-tab = 1; }
                 }
                 Tab {
                     icon: Icons.tasks;
@@ -323,7 +324,7 @@ export component MainWindow inherits Window {
                     active: root.current-tab == 2;
                     min-width: root.tab-width;
                     max-width: root.tab-width;
-                    activated => { root.current-tab = 2; }
+                    activated => { root.error-text = ""; root.current-tab = 2; }
                 }
                 Tab {
                     icon: Icons.settings;
@@ -331,7 +332,7 @@ export component MainWindow inherits Window {
                     active: root.current-tab == 3;
                     min-width: root.tab-width;
                     max-width: root.tab-width;
-                    activated => { root.current-tab = 3; }
+                    activated => { root.error-text = ""; root.current-tab = 3; }
                 }
             }
 

@@ -74,6 +74,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         ui.set_hub_addr(state.settings.hub_addr.as_str().into());
         ui.set_key_hex(state.settings.key_hex.as_str().into());
         ui.set_last_sync_text(last_sync_text(state.settings.last_sync_ms).into());
+        ui.set_last_sync_short(last_sync_short(state.settings.last_sync_ms, now_ms()).into());
         ui.set_error_text("".into());
     }
 
@@ -300,6 +301,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_editor_open(false);
+                ui.set_error_text("".into());
             }
         }
     });
@@ -453,6 +455,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_task_editor_open(false);
+                ui.set_error_text("".into());
             }
         }
     });
@@ -617,6 +620,7 @@ fn apply_sync_result(
             refresh_tasks(ui, state);
             refresh_overview(ui, state);
             ui.set_last_sync_text(last_sync_text(Some(now)).into());
+            ui.set_last_sync_short(last_sync_short(Some(now), now).into());
             ui.set_sync_status("Synced".into());
             ui.set_sync_retry_pending(false);
         }
@@ -1106,11 +1110,28 @@ fn now_ms() -> u64 {
 /// Text for the settings screen's sync status line.
 fn last_sync_text(last_sync_ms: Option<u64>) -> String {
     match last_sync_ms {
-        None => "Never synced".to_string(),
+        None => "Not synced".to_string(),
         Some(ms) => match format_utc_ms(ms) {
             Some(when) => format!("Last synced: {when}"),
             None => "Last synced: unknown".to_string(),
         },
+    }
+}
+
+/// Short relative text for the app bar's sync status; the full timestamp stays in Settings.
+fn last_sync_short(last_sync_ms: Option<u64>, now_ms: u64) -> String {
+    let Some(last) = last_sync_ms else {
+        return "Not synced".to_string();
+    };
+    let elapsed = now_ms.saturating_sub(last);
+    if elapsed < 60_000 {
+        "just now".to_string()
+    } else if elapsed < 3_600_000 {
+        format!("{} min ago", elapsed / 60_000)
+    } else if elapsed < 86_400_000 {
+        format!("{} h ago", elapsed / 3_600_000)
+    } else {
+        format!("{} d ago", elapsed / 86_400_000)
     }
 }
 
@@ -1181,7 +1202,26 @@ mod tests {
 
     #[test]
     fn last_sync_text_never_and_formatted_utc() {
-        assert_eq!(last_sync_text(None), "Never synced");
+        assert_eq!(last_sync_text(None), "Not synced");
+    }
+
+    #[test]
+    fn last_sync_short_uses_relative_units() {
+        assert_eq!(last_sync_short(None, 1_000_000), "Not synced");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000), "just now");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_059_000), "just now");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_060_000), "1 min ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 119_000), "1 min ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 120_000), "2 min ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 3_600_000), "1 h ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 7_200_000), "2 h ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 86_400_000), "1 d ago");
+        assert_eq!(last_sync_short(Some(1_000_000), 1_000_000 + 172_800_000), "2 d ago");
+    }
+
+    #[test]
+    fn last_sync_short_handles_clock_moving_backwards() {
+        assert_eq!(last_sync_short(Some(2_000_000), 1_000_000), "just now");
         assert_eq!(
             last_sync_text(Some(1_700_000_000_000)),
             "Last synced: 2023-11-14 22:13 UTC"
