@@ -54,7 +54,7 @@ impl ReminderScheduler for PlatformScheduler {
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 pub struct AndroidScheduler {
-    bridge: jni::refs::Global<jni::objects::JClass<'static>>,
+    bridge: jni::refs::Global<jni::objects::JObject<'static>>,
 }
 
 #[cfg(target_os = "android")]
@@ -86,7 +86,6 @@ impl AndroidScheduler {
                         &[jni::objects::JValue::Object(&class_name)],
                     )?
                     .l()?;
-                let class = jni::objects::JClass::from(class);
                 env.new_global_ref(class)
             })
             .map_err(|error| error.to_string())?;
@@ -101,8 +100,11 @@ impl AndroidScheduler {
         ) -> Result<R, jni::errors::Error>,
     ) -> Result<R, jni::errors::Error> {
         let vm = jni::JavaVM::singleton()?;
-        let bridge = self.bridge.as_obj().clone();
-        vm.attach_current_thread(|env| f(env, jni::objects::JClass::from(bridge)))
+        let bridge = self.bridge.as_obj();
+        vm.attach_current_thread(|env| {
+            let class = env.cast_local::<jni::objects::JClass>(bridge)?;
+            f(env, class)
+        })
     }
 }
 
