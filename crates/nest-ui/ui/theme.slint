@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 
 // Shared semantic design tokens and small presentational components.
 // Screens must take colors, spacing and radii from here rather than hardcoding them.
@@ -11,8 +11,8 @@ export global Theme {
     out property <brush> surface-muted: Palette.alternate-background;
     out property <brush> text: Palette.foreground;
     out property <brush> text-secondary: dark ? #FFFFFFC9 : #00000099;
-    out property <brush> text-tertiary: dark ? #FFFFFF8A : #00000073;
-    out property <brush> border: dark ? #FFFFFF1F : #0000001A;
+    out property <brush> text-tertiary: dark ? #FFFFFF8A : #0000008A;
+    out property <brush> border: dark ? #FFFFFF3D : #0000003D;
     out property <brush> accent: Palette.accent-background;
     out property <brush> accent-text: Palette.accent-foreground;
     out property <brush> accent-soft: dark ? #60CDFF24 : #005FB814;
@@ -20,14 +20,6 @@ export global Theme {
     out property <brush> danger-surface: dark ? #FF99A41F : #C42B1C14;
     out property <brush> success: dark ? #6CCB5F : #0F7B0F;
     out property <brush> success-surface: dark ? #6CCB5F1F : #0F7B0F14;
-    out property <string> icon-refresh: "↻";
-    out property <string> icon-add: "+";
-    out property <string> icon-previous: "‹";
-    out property <string> icon-next: "›";
-    out property <string> icon-edit: "✎";
-    out property <string> icon-delete: "×";
-    out property <string> icon-back: "‹";
-    out property <string> icon-disclosure: "⌄";
     out property <brush> shadow: dark ? #00000066 : #00000024;
     out property <length> shadow-blur: 10px;
     out property <length> shadow-offset-y: 3px;
@@ -47,10 +39,20 @@ export global Theme {
 
     out property <length> touch-target: 48px;
     out property <length> page-max-width: 560px;
+    out property <length> page-gutter: 16px;
+    out property <length> page-gutter-compact: 12px;
+    out property <length> page-padding: 16px;
+    out property <length> card-height: 64px;
+    out property <length> section-gap: 24px;
+    out property <length> focus-ring-width: 2px;
     out property <length> title-size: 26px;
+    out property <length> screen-title-size: 20px;
+    out property <length> emphasis-size: 18px;
     out property <length> section-size: 16px;
     out property <length> body-size: 15px;
     out property <length> caption-size: 13px;
+    out property <length> icon-size: 18px;
+    out property <length> icon-size-sm: 16px;
 }
 
 export component PageTitle inherits Text {
@@ -85,7 +87,7 @@ export component ErrorBanner inherits Rectangle {
     border-radius: Theme.radius-sm;
 
     HorizontalLayout {
-        padding: Theme.space-sm;
+        padding: Theme.space-md;
 
         Text {
             text: root.text;
@@ -97,28 +99,119 @@ export component ErrorBanner inherits Rectangle {
     }
 }
 
-export component DestructiveButton inherits Rectangle {
-    in property <string> text: "";
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> icon-size: Theme.icon-size;
+    in property <brush> icon-color: Theme.text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: focus-scope.has-focus;
     callback clicked();
-    accessible-role: button;
-    background: Theme.danger-surface;
-    border-width: 1px;
-    border-color: Theme.danger;
-    border-radius: Theme.radius-sm;
 
-    Text {
-        text: root.text;
-        color: Theme.danger;
-        font-size: Theme.body-size;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        width: parent.width;
-        height: parent.height;
+    min-width: Theme.touch-target;
+    min-height: Theme.touch-target;
+    forward-focus: focus-scope;
+    border-radius: Theme.radius-sm;
+    border-width: root.has-focus && root.enabled ? Theme.focus-ring-width : 0px;
+    border-color: Theme.accent;
+    background: !root.enabled
+        ? transparent
+        : (touch.pressed
+            ? Theme.accent-soft
+            : (touch.has-hover
+                ? Theme.surface-muted
+                : Theme.surface-muted.with-alpha(0.55)));
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - root.icon-size) / 2;
+        y: (parent.height - root.icon-size) / 2;
+        colorize: root.enabled ? root.icon-color : Theme.text-tertiary;
+        accessible-role: none;
     }
 
-    TouchArea {
+    touch := TouchArea {
+        enabled: root.enabled;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => { if root.enabled { root.clicked(); } }
+        clicked => { root.clicked(); }
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        width: 0; // Do not react on clicks
+        enabled: root.enabled;
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                touch.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component DestructiveButton inherits Rectangle {
+    in property <string> text: "";
+    in property <image> icon;
+    in property <length> icon-size: Theme.icon-size-sm;
+    out property <bool> has-focus: focus-scope.has-focus;
+    callback clicked();
+    accessible-role: button;
+    min-height: Theme.touch-target;
+    forward-focus: focus-scope;
+    background: Theme.danger-surface;
+    border-width: root.has-focus ? Theme.focus-ring-width : 1px;
+    border-color: root.has-focus ? Theme.accent : Theme.danger;
+    border-radius: Theme.radius-sm;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-xs;
+
+        if root.icon.width > 0 && root.icon.height > 0 : VerticalLayout {
+            alignment: center;
+            width: root.icon-size;
+
+            Image {
+                source: root.icon;
+                width: root.icon-size;
+                height: root.icon-size;
+                colorize: Theme.danger;
+                accessible-role: none;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.danger;
+            font-size: Theme.body-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
         accessible-role: button;
         accessible-label: root.accessible-label;
+        accessible-action-default => { root.clicked(); }
         clicked => { root.clicked(); }
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        width: 0; // Do not react on clicks
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                touch.clicked();
+                return accept;
+            }
+            return reject;
+        }
     }
 }

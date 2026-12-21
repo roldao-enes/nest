@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Placeholder: replace with your icon, then run scripts/make-icns.sh (macOS) -->
-  <rect width="1024" height="1024" rx="230" fill="#2b5fd9"/>
-  <circle cx="512" cy="512" r="236" fill="none" stroke="#ffffff" stroke-width="64"/>
-  <circle cx="512" cy="512" r="76" fill="#ffffff"/>
+  <rect id="background" width="1024" height="1024" rx="230" fill="#2b5fd9"/>
+  <g id="mark" fill="#ffffff">
+    <path d="M 268 488 H 756 C 774 488 788 502 788 520 C 788 660 664 768 512 768 C 360 768 236 660 236 520 C 236 502 250 488 268 488 Z"/>
+    <circle cx="416" cy="372" r="64"/>
+    <circle cx="608" cy="372" r="64"/>
+  </g>
 </svg>

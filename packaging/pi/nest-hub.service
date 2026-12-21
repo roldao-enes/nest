@@ -13,6 +13,8 @@ RestartSec=5
 
 # The hub only needs its data directory and its key file.
 StateDirectory=nest-hub
+StateDirectoryMode=0750
+UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

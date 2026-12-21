@@ -12,7 +12,46 @@ pub use crate::recurrence::Recurrence;
 const SYNC_WINDOW_MS: i64 = 183 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct RecordId(pub u64);
+pub struct RecordId(pub u128);
+
+impl RecordId {
+    /// Scoped ids set the top bit so they can never collide with legacy ids, which are
+    /// stored as small decimal numbers in the same JSON map. The remaining bits carry
+    /// the full 64-bit device id and a 63-bit per-device sequence.
+    const SCOPED_MARKER: u128 = 1 << 127;
+    const DEVICE_SHIFT: u32 = 63;
+    const SEQUENCE_MASK: u128 = (1 << Self::DEVICE_SHIFT) - 1;
+    const MAX_SEQUENCE: u64 = Self::SEQUENCE_MASK as u64;
+
+    fn scoped(device: DeviceId, sequence: u64) -> Option<Self> {
+        if sequence == 0 || sequence > Self::MAX_SEQUENCE {
+            return None;
+        }
+        Some(Self(
+            Self::SCOPED_MARKER
+                | (u128::from(device.0) << Self::DEVICE_SHIFT)
+                | u128::from(sequence),
+        ))
+    }
+
+    /// The device that allocated this id, or `None` for a legacy unscoped id.
+    pub fn device(self) -> Option<DeviceId> {
+        if self.0 & Self::SCOPED_MARKER == 0 {
+            return None;
+        }
+        Some(DeviceId(
+            ((self.0 >> Self::DEVICE_SHIFT) & u128::from(u64::MAX)) as u64,
+        ))
+    }
+
+    /// The per-device sequence number, or `None` for a legacy unscoped id.
+    pub fn sequence(self) -> Option<u64> {
+        if self.0 & Self::SCOPED_MARKER == 0 {
+            return None;
+        }
+        Some((self.0 & Self::SEQUENCE_MASK) as u64)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Person {
@@ -50,6 +89,8 @@ pub enum ModelError {
     EndBeforeStart,
     #[error(transparent)]
     TooFarAhead(#[from] ClockError),
+    #[error("the record id space for this device is exhausted")]
+    RecordIdsExhausted,
 }
 
 /// Stamps `$field` with `$s` only when `$v` differs from the current value.
@@ -301,19 +342,23 @@ impl Household {
         }
     }
 
-    /// The next unused record id: one past the largest id ever used by an event or task,
-    /// tombstones included, or `RecordId(1)` when the household has none.
-    pub fn next_record_id(&self) -> RecordId {
+    /// The next unused record id for `device`: one past the largest sequence that device
+    /// has ever used for an event or task, tombstones included. Different devices never
+    /// choose the same id, so replicas can create records before syncing.
+    pub fn next_record_id(&self, device: DeviceId) -> Result<RecordId, ModelError> {
         let max = self
             .events
             .keys()
             .chain(self.tasks.keys())
+            .filter_map(|id| {
+                id.device()
+                    .filter(|allocator| *allocator == device)
+                    .and(id.sequence())
+            })
             .max()
-            .map(|id| id.0);
-        match max {
-            Some(id) => RecordId(id.saturating_add(1)),
-            None => RecordId(1),
-        }
+            .unwrap_or(0);
+        let sequence = max.checked_add(1).ok_or(ModelError::RecordIdsExhausted)?;
+        RecordId::scoped(device, sequence).ok_or(ModelError::RecordIdsExhausted)
     }
 
     /// Live events, sorted by start time then id.
@@ -334,6 +379,22 @@ impl Household {
             .filter(|(_, r)| !r.deleted.value)
             .map(|(id, r)| (*id, r.draft()))
             .collect()
+    }
+
+    /// The live event with `id`, or `None` if it does not exist or was deleted.
+    pub fn live_event(&self, id: RecordId) -> Option<EventDraft> {
+        self.events
+            .get(&id)
+            .filter(|record| !record.deleted.value)
+            .map(EventRec::draft)
+    }
+
+    /// The live task with `id`, or `None` if it does not exist or was deleted.
+    pub fn live_task(&self, id: RecordId) -> Option<TaskDraft> {
+        self.tasks
+            .get(&id)
+            .filter(|record| !record.deleted.value)
+            .map(TaskRec::draft)
     }
 
     pub fn name(&self, who: Person) -> &str {
@@ -613,23 +674,90 @@ mod tests {
     }
 
     #[test]
-    fn next_record_id_starts_at_one_and_skips_used_and_deleted_ids() {
-        let mut h = Household::default();
+    fn next_record_id_is_device_scoped_and_never_reuses_tombstones() {
+        let h = Household::default();
         let mut c = clock(1);
-        assert_eq!(h.next_record_id(), RecordId(1));
+        let first = h.next_record_id(DeviceId(1)).unwrap();
+        assert_eq!(first, h.next_record_id(DeviceId(1)).unwrap());
 
-        h.upsert_event(&mut c, NOW, RecordId(4), ev("e")).unwrap();
-        h.upsert_task(&mut c, NOW, RecordId(9), task("t")).unwrap();
-        assert_eq!(h.next_record_id(), RecordId(10));
-
-        h.delete_event(&mut c, NOW + 1, RecordId(4));
-        assert_eq!(h.next_record_id(), RecordId(10));
-        h.delete_task(&mut c, NOW + 2, RecordId(9));
+        let mut h = Household::default();
+        h.upsert_event(&mut c, NOW, first, ev("e")).unwrap();
+        let second = h.next_record_id(DeviceId(1)).unwrap();
+        assert_ne!(second, first);
+        h.upsert_task(&mut c, NOW, second, task("t")).unwrap();
+        let third = h.next_record_id(DeviceId(1)).unwrap();
+        assert_ne!(third, second);
+        h.delete_task(&mut c, NOW + 1, second);
         assert_eq!(
-            h.next_record_id(),
-            RecordId(10),
+            h.next_record_id(DeviceId(1)).unwrap(),
+            third,
             "tombstoned ids are never reused"
         );
+        assert_ne!(
+            third,
+            h.next_record_id(DeviceId(2)).unwrap(),
+            "devices allocate from separate namespaces"
+        );
+    }
+
+    #[test]
+    fn two_replicas_creating_records_before_syncing_keep_both() {
+        let mut a = Household::default();
+        let mut b = Household::default();
+        let mut ca = clock(1);
+        let mut cb = clock(2);
+        let id_a = a.next_record_id(DeviceId(1)).unwrap();
+        let id_b = b.next_record_id(DeviceId(2)).unwrap();
+        assert_ne!(id_a, id_b);
+        a.upsert_event(&mut ca, NOW, id_a, ev("from A")).unwrap();
+        b.upsert_event(&mut cb, NOW, id_b, ev("from B")).unwrap();
+
+        let mut ab = a.clone();
+        ab.merge(&b);
+        let mut ba = b.clone();
+        ba.merge(&a);
+        assert_eq!(ab, ba);
+        let mut titles: Vec<String> = ab
+            .live_events()
+            .into_iter()
+            .map(|(_, draft)| draft.title)
+            .collect();
+        titles.sort();
+        assert_eq!(titles, vec!["from A", "from B"]);
+    }
+
+    #[test]
+    fn device_scoped_ids_round_trip_json_and_do_not_collide_with_legacy_ids() {
+        let mut h = Household::default();
+        let mut c = clock(1);
+        h.upsert_event(&mut c, NOW, RecordId(1), ev("legacy"))
+            .unwrap();
+        let scoped = h.next_record_id(DeviceId(u64::MAX)).unwrap();
+        h.upsert_event(&mut c, NOW, scoped, ev("scoped")).unwrap();
+        let json = serde_json::to_string(&h).unwrap();
+        assert_eq!(serde_json::from_str::<Household>(&json).unwrap(), h);
+
+        let legacy_json = r#"{"events":{"1":{"title":{"value":"old","stamp":{"wall_ms":1,"counter":0,"device":0}},"start_ms":{"value":0,"stamp":{"wall_ms":1,"counter":0,"device":0}},"end_ms":{"value":0,"stamp":{"wall_ms":1,"counter":0,"device":0}},"all_day":{"value":false,"stamp":{"wall_ms":1,"counter":0,"device":0}},"zone":{"value":"UTC","stamp":{"wall_ms":1,"counter":0,"device":0}},"notes":{"value":"","stamp":{"wall_ms":1,"counter":0,"device":0}},"location":{"value":"","stamp":{"wall_ms":1,"counter":0,"device":0}},"recurrence":{"value":null,"stamp":{"wall_ms":1,"counter":0,"device":0}},"deleted":{"value":false,"stamp":{"wall_ms":1,"counter":0,"device":0}}}},"tasks":{},"names":[{"value":"","stamp":{"wall_ms":0,"counter":0,"device":0}},{"value":"","stamp":{"wall_ms":0,"counter":0,"device":0}}]}"#;
+        let loaded: Household = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(loaded.live_events()[0].0, RecordId(1));
+    }
+
+    #[test]
+    fn live_lookup_returns_only_undeleted_records() {
+        let mut h = Household::default();
+        let mut c = clock(1);
+        h.upsert_event(&mut c, NOW, RecordId(1), ev("event"))
+            .unwrap();
+        h.upsert_task(&mut c, NOW, RecordId(2), task("task"))
+            .unwrap();
+        assert_eq!(h.live_event(RecordId(1)).unwrap().title, "event");
+        assert_eq!(h.live_task(RecordId(2)).unwrap().title, "task");
+        assert!(h.live_event(RecordId(2)).is_none());
+        assert!(h.live_task(RecordId(1)).is_none());
+        h.delete_event(&mut c, NOW + 1, RecordId(1));
+        h.delete_task(&mut c, NOW + 2, RecordId(2));
+        assert!(h.live_event(RecordId(1)).is_none());
+        assert!(h.live_task(RecordId(2)).is_none());
     }
 
     #[test]
@@ -642,7 +770,7 @@ mod tests {
             until_ms: Some(5_000),
         });
         h.upsert_event(&mut c, NOW, RecordId(42), e).unwrap();
-        h.upsert_task(&mut c, NOW, RecordId(u64::MAX), task("t"))
+        h.upsert_task(&mut c, NOW, RecordId(u128::from(u64::MAX)), task("t"))
             .unwrap();
         h.set_name(&mut c, NOW, Person::B, "Bo".into());
         let json = serde_json::to_string(&h).unwrap();
@@ -730,7 +858,7 @@ mod tests {
             let mut d = ev(&format!("event {index}"));
             d.start_ms = bucket * HALF_YEAR_MS + 100;
             d.end_ms = d.start_ms + 1_000;
-            h.upsert_event(&mut c, NOW, RecordId(index as u64 + 1), d)
+            h.upsert_event(&mut c, NOW, RecordId(index as u128 + 1), d)
                 .unwrap();
         }
         let mut deleted = ev("deleted");

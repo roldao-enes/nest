@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ScrollView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Icons } from "icons.slint";
 import { DestructiveButton, ErrorBanner, FieldLabel, PageTitle, Theme } from "theme.slint";
 
 export struct TaskRow {
@@ -17,22 +18,27 @@ export component TasksScreen inherits Rectangle {
 
     callback new-task();
     callback edit-task(int);
-    callback delete-task(int);
     callback toggle-task(int, bool);
 
     background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-lg;
-            spacing: Theme.space-md;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
+            spacing: Theme.section-gap;
             alignment: start;
 
-            PageTitle {
-                text: "Tasks";
+            if root.error-text != "" : ErrorBanner {
+                text: root.error-text;
             }
 
             Button {
+                icon: Icons.add;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
                 text: "Add task";
                 primary: true;
                 height: 48px;
@@ -40,92 +46,101 @@ export component TasksScreen inherits Rectangle {
                 clicked => { root.new-task(); }
             }
 
-            ErrorBanner {
-                text: root.error-text;
-            }
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-sm;
+                alignment: start;
+                horizontal-stretch: 1;
 
-            if root.task-rows.length == 0 : Rectangle {
-                height: 80px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                border-radius: Theme.radius-md;
-
-                VerticalBox {
-                    padding: Theme.space-md;
-                    spacing: Theme.space-xs;
-                    alignment: center;
-
-                    Text {
-                        text: "No tasks yet.";
-                        font-size: 14px;
-                        color: Theme.text-secondary;
-                    }
-                    Text {
-                        text: "Add a task to share it with your household.";
-                        font-size: 13px;
-                        color: Theme.text-tertiary;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            for row in root.task-rows : Rectangle {
-                height: 64px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                border-radius: Theme.radius-md;
-
-                HorizontalBox {
-                    padding: Theme.space-sm;
-                    spacing: Theme.space-sm;
-
-                    CheckBox {
-                        accessible-label: "Complete " + row.title + " (task " + row.id + ")";
-                        checked: row.done;
-                        width: 48px;
-                        height: 48px;
-                        toggled => { root.toggle-task(row.id, !row.done); }
-                    }
+                if root.task-rows.length == 0 : Rectangle {
+                    height: 80px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
 
                     VerticalBox {
-                        horizontal-stretch: 1;
-                        vertical-stretch: 1;
+                        padding: Theme.space-md;
+                        spacing: Theme.space-xs;
                         alignment: center;
-                        spacing: 2px;
 
                         Text {
-                            text: row.title;
-                            font-size: 15px;
-                            font-weight: row.done ? 400 : 600;
-                            overflow: elide;
-                            color: row.done ? Theme.text-tertiary : Theme.text;
+                            text: "No tasks yet.";
+                            font-size: 14px;
+                            color: Theme.text-secondary;
                         }
                         Text {
-                            visible: row.due != "" || row.assignee != "";
-                            text: row.due != "" && row.assignee != ""
-                                ? row.due + " · " + row.assignee
-                                : (row.due != "" ? row.due : row.assignee);
+                            text: "Add a task to share it with your household.";
                             font-size: 13px;
-                            color: Theme.text-secondary;
-                            overflow: elide;
+                            color: Theme.text-tertiary;
+                            wrap: word-wrap;
                         }
                     }
+                }
 
-                    Button {
-                        text: Theme.icon-edit;
+                for row in root.task-rows : Rectangle {
+                    height: Theme.touch-target + 2 * Theme.space-md;
+                    background: Theme.surface;
+                    border-width: row-focus.has-focus ? Theme.focus-ring-width : 1px;
+                    border-color: row-focus.has-focus ? Theme.accent : Theme.border;
+                    border-radius: Theme.radius-md;
+                    forward-focus: row-focus;
+
+                    row-touch := TouchArea {
+                        accessible-role: button;
                         accessible-label: "Edit " + row.title + " (task " + row.id + ")";
-                        width: 56px;
-                        height: 48px;
+                        accessible-action-default => { root.edit-task(row.id); }
                         clicked => { root.edit-task(row.id); }
                     }
-                    DestructiveButton {
-                        text: Theme.icon-delete;
-                        accessible-label: "Delete " + row.title + " (task " + row.id + ")";
-                        width: 68px;
-                        height: 48px;
-                        clicked => { root.delete-task(row.id); }
+
+                    HorizontalBox {
+                        padding: Theme.space-md;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            accessible-label: "Complete " + row.title + " (task " + row.id + ")";
+                            checked: row.done;
+                            width: 48px;
+                            height: 48px;
+                            toggled => { root.toggle-task(row.id, !row.done); }
+                        }
+
+                        VerticalBox {
+                            padding: 0px;
+                            horizontal-stretch: 1;
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: Theme.space-xs;
+
+                            Text {
+                                text: row.title;
+                                font-size: 15px;
+                                font-weight: row.done ? 400 : 600;
+                                overflow: elide;
+                                color: row.done ? Theme.text-tertiary : Theme.text;
+                            }
+                            Text {
+                                visible: row.due != "" || row.assignee != "";
+                                text: row.due != "" && row.assignee != ""
+                                    ? row.due + " · " + row.assignee
+                                    : (row.due != "" ? row.due : row.assignee);
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    row-focus := FocusScope {
+                        x: 0;
+                        width: 0;
+                        key-pressed(event) => {
+                            if (event.text == Key.Space || event.text == Key.Return) {
+                                row-touch.clicked();
+                                return accept;
+                            }
+                            return reject;
+                        }
                     }
                 }
             }
@@ -144,7 +159,10 @@ export component TaskEditor inherits Rectangle {
     in property <string> name-a: "";
     in property <string> name-b: "";
     in property <string> error-text: "";
-    property <bool> details-expanded: false;
+    property <bool> has-optional-values: root.task-editor-notes != ""
+        || root.task-editor-due != ""
+        || root.task-editor-assignee > 0;
+    property <bool> details-expanded: root.has-optional-values;
 
     callback save-task();
     callback delete-task(int);
@@ -154,7 +172,10 @@ export component TaskEditor inherits Rectangle {
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-lg;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
             spacing: Theme.space-md;
             alignment: start;
 
@@ -163,6 +184,7 @@ export component TaskEditor inherits Rectangle {
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-xs;
                 alignment: start;
                 FieldLabel { text: "Title"; }
@@ -181,8 +203,10 @@ export component TaskEditor inherits Rectangle {
             }
 
             Button {
-                text: Theme.icon-disclosure + "  "
-                    + (root.details-expanded ? "Hide details" : "More details");
+                icon: root.details-expanded ? Icons.disclosure-open : Icons.disclosure;
+                icon-size: Theme.icon-size-sm;
+                colorize-icon: true;
+                text: root.details-expanded ? "Hide details" : "More details";
                 accessible-label: root.details-expanded ? "Hide details" : "More details";
                 height: 48px;
                 horizontal-stretch: 1;
@@ -190,10 +214,12 @@ export component TaskEditor inherits Rectangle {
             }
 
             if root.details-expanded : VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-md;
                 alignment: start;
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Notes"; }
@@ -206,6 +232,7 @@ export component TaskEditor inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Due date"; }
@@ -223,6 +250,7 @@ export component TaskEditor inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Assignee"; }
@@ -239,35 +267,47 @@ export component TaskEditor inherits Rectangle {
                 }
             }
 
-            ErrorBanner {
-                text: root.error-text;
-            }
-
-            if root.task-editor-id > 0 : DestructiveButton {
-                text: Theme.icon-delete + "  Delete";
-                accessible-label: "Delete task";
-                height: 48px;
+            VerticalBox {
+                padding-left: 0px;
+                padding-right: 0px;
+                padding-bottom: 0px;
+                padding-top: Theme.space-md;
+                spacing: Theme.space-md;
+                alignment: start;
                 horizontal-stretch: 1;
-                clicked => { root.delete-task(root.task-editor-id); }
-            }
 
-            HorizontalBox {
-                height: 48px;
-                spacing: Theme.space-sm;
-
-                Button {
-                    text: Theme.icon-back + "  Cancel";
-                    accessible-label: "Cancel";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                    clicked => { root.cancel-task-edit(); }
+                if root.error-text != "" : ErrorBanner {
+                    text: root.error-text;
                 }
-                Button {
-                    text: "Save";
-                    primary: true;
+
+                if root.task-editor-id > 0 : DestructiveButton {
+                    icon: Icons.delete;
+                    text: "Delete";
+                    accessible-label: "Delete task";
                     height: 48px;
                     horizontal-stretch: 1;
-                    clicked => { root.save-task(); }
+                    clicked => { root.delete-task(root.task-editor-id); }
+                }
+
+                HorizontalBox {
+                    padding: 0px;
+                    height: 48px;
+                    spacing: Theme.space-sm;
+
+                    Button {
+                        text: "Cancel";
+                        accessible-label: "Cancel";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.cancel-task-edit(); }
+                    }
+                    Button {
+                        text: "Save";
+                        primary: true;
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.save-task(); }
+                    }
                 }
             }
         }

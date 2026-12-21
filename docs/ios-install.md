@@ -95,3 +95,4 @@ phones. Do not mark a step done from a simulator or a host build.
 | Refresh helper installed on Pi (or Mac) | Not yet performed | | |
 | App refreshes itself after day 5-6 | Not yet performed | | |
 | App still launches after day 8 with no manual action | Not yet performed | | |
+| Android/iOS local-network sync succeeds between phones and the Pi | Not yet performed | | |

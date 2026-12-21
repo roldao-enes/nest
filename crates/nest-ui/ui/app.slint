@@ -1,10 +1,88 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
-import { CalendarScreen, DayCell, EventRow } from "calendar.slint";
+import { HorizontalBox, VerticalBox } from "std-widgets.slint";
+import { CalendarScreen, DayCell, EventRow, OverviewDayData } from "calendar.slint";
 import { EventEditor } from "event_editor.slint";
+import { Icons } from "icons.slint";
+import { OverviewScreen } from "overview.slint";
 import { SettingsScreen } from "settings.slint";
 import { TaskEditor, TaskRow, TasksScreen } from "tasks.slint";
-import { Theme } from "theme.slint";
+import { IconButton, Theme } from "theme.slint";
+
+// One bottom-bar tab: flat, icon over label, with an accent edge when selected.
+component Tab inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active: false;
+    out property <bool> has-focus: focus-scope.has-focus;
+    callback activated();
+
+    forward-focus: focus-scope;
+    border-width: root.has-focus ? Theme.focus-ring-width : 0px;
+    border-color: Theme.accent;
+    border-radius: Theme.radius-sm;
+    background: touch.pressed ? Theme.accent-soft : (touch.has-hover ? Theme.surface-muted : transparent);
+
+    VerticalLayout {
+        alignment: center;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 1px;
+
+        HorizontalLayout {
+            height: Theme.icon-size;
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                colorize: root.active ? Theme.accent : Theme.text-secondary;
+                accessible-role: none;
+            }
+        }
+
+        Text {
+            text: root.label;
+            width: 100%;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.text-secondary;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    Rectangle {
+        visible: root.active;
+        x: 12px;
+        y: 0;
+        height: 3px;
+        width: parent.width - 24px;
+        background: Theme.accent;
+        border-radius: 1.5px;
+    }
+
+    touch := TouchArea {
+        accessible-role: tab;
+        accessible-label: root.label;
+        accessible-action-default => { root.activated(); }
+        clicked => { root.activated(); }
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        width: 0; // Do not react on clicks
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                touch.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
 
 export component MainWindow inherits Window {
     title: "Nest";
@@ -19,17 +97,25 @@ export component MainWindow inherits Window {
     in-out property <string> name-b: "";
     in-out property <string> hub-addr: "";
     in-out property <string> key-hex: "";
+    in-out property <bool> connection-configured: false;
     in-out property <string> last-sync-text: "";
+    in-out property <string> last-sync-short: "";
     in-out property <string> sync-status: "";
     in-out property <bool> sync-retry-pending: false;
     in-out property <string> error-text: "";
     in-out property <string> zone: "UTC";
+    in-out property <string> today: "";
     in-out property <string> view-month: "";
     in-out property <string> month-title: "";
     in-out property <int> month-start-offset: 0;
     in-out property <string> selected-day: "";
+    in-out property <string> selected-day-label: "";
     in-out property <[DayCell]> month-days;
     in-out property <[EventRow]> day-events;
+    in-out property <[OverviewDayData]> overview-days;
+    in-out property <[OverviewDayData]> overview-sections;
+    in-out property <[TaskRow]> overview-tasks;
+    in-out property <bool> overview-has-events: false;
     in-out property <bool> editor-open: false;
     in-out property <int> editor-id: 0;
     in-out property <string> editor-title: "";
@@ -48,11 +134,11 @@ export component MainWindow inherits Window {
     in-out property <bool> task-editor-done: false;
     in-out property <string> task-editor-due: "";
     in-out property <int> task-editor-assignee: 0;
-    property <int> current-tab: 0;
+    in-out property <int> current-tab: 0;
     property <string> sync-status-label: root.sync-status == ""
         ? "Not synced"
-        : (root.sync-status == "Synced" && root.last-sync-text != ""
-            ? "Synced · " + root.last-sync-text
+        : (root.sync-status == "Synced" && root.last-sync-short != ""
+            ? "Synced · " + root.last-sync-short
             : root.sync-status);
     property <brush> sync-status-color: root.sync-status == "Synced"
         ? Theme.success
@@ -60,6 +146,10 @@ export component MainWindow inherits Window {
             ? Theme.accent
             : (root.sync-status == "" ? Theme.text-secondary : Theme.danger));
 
+    property <string> screen-title: root.current-tab == 0
+        ? "Overview"
+        : (root.current-tab == 1 ? "Calendar" : (root.current-tab == 2 ? "Tasks" : "Settings"));
+    property <length> tab-width: min(root.width, Theme.page-max-width) / 4;
     callback save-settings();
     callback select-day(string);
     callback shift-month(int);
@@ -76,45 +166,60 @@ export component MainWindow inherits Window {
     callback cancel-task-edit();
     callback sync-now();
     callback pump-sync();
+    callback date-refresh(string);
+
+    public function reveal-calendar-agenda() {
+        if root.current-tab == 1 {
+            calendar.reveal-agenda();
+        }
+    }
 
     VerticalBox {
         spacing: 0px;
+        padding: 0px;
 
         Rectangle {
-            height: 64px;
+            height: 56px;
             background: Theme.surface;
 
-            HorizontalBox {
-                padding-left: Theme.space-md;
-                padding-right: Theme.space-md;
-                padding-top: Theme.space-sm;
-                padding-bottom: Theme.space-sm;
-                spacing: Theme.space-sm;
+            Rectangle {
+                x: max(0px, (root.width - Theme.page-max-width) / 2);
+                width: min(root.width, Theme.page-max-width);
+                height: parent.height;
 
-                Text {
-                    text: "Nest";
-                    font-size: 20px;
-                    font-weight: 700;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                }
+                HorizontalLayout {
+                    padding-left: Theme.page-gutter;
+                    padding-right: Theme.page-gutter;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    spacing: Theme.space-sm;
+
+                    Text {
+                        text: root.screen-title;
+                        font-size: Theme.screen-title-size;
+                        font-weight: 700;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        accessible-label: "Current screen: " + root.screen-title;
+                    }
 
                     Text {
                         text: root.sync-status-label;
-                    color: root.sync-status-color;
-                    font-size: Theme.caption-size;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
+                        color: root.sync-status-color;
+                        font-size: Theme.caption-size;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
 
-                Button {
-                    text: Theme.icon-refresh;
-                    accessible-label: "Refresh sync";
-                    height: Theme.touch-target;
-                    width: Theme.touch-target;
-                    enabled: root.sync-status != "Syncing…";
-                    clicked => { root.sync-now(); }
+                    IconButton {
+                        icon: Icons.refresh;
+                        label: "Refresh sync";
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
+                        enabled: root.sync-status != "Syncing…";
+                        clicked => { root.sync-now(); }
+                    }
                 }
             }
 
@@ -145,7 +250,21 @@ export component MainWindow inherits Window {
                 height: parent.height;
                 background: Theme.background;
 
-                if root.current-tab == 0 : CalendarScreen {
+                if root.current-tab == 0 : OverviewScreen {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    overview-sections: root.overview-sections;
+                    overview-tasks: root.overview-tasks;
+                    has-upcoming-events: root.overview-has-events;
+                    error-text: root.error-text;
+                    edit-event(id) => { root.edit-event(id); }
+                    edit-task(id) => { root.edit-task(id); }
+                    toggle-task(id, done) => { root.toggle-task(id, done); }
+                }
+                calendar := CalendarScreen {
+                    visible: root.current-tab == 1;
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -153,6 +272,7 @@ export component MainWindow inherits Window {
                     month-title: root.month-title;
                     month-start-offset: root.month-start-offset;
                     selected-day: root.selected-day;
+                    selected-day-label: root.selected-day-label;
                     month-days: root.month-days;
                     day-events: root.day-events;
                     error-text: root.error-text;
@@ -161,7 +281,7 @@ export component MainWindow inherits Window {
                     edit-event(id) => { root.edit-event(id); }
                     new-event => { root.new-event(); }
                 }
-                if root.current-tab == 1 : TasksScreen {
+                if root.current-tab == 2 : TasksScreen {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -170,10 +290,9 @@ export component MainWindow inherits Window {
                     error-text: root.error-text;
                     new-task => { root.new-task(); }
                     edit-task(id) => { root.edit-task(id); }
-                    delete-task(id) => { root.delete-task(id); }
                     toggle-task(id, done) => { root.toggle-task(id, done); }
                 }
-                if root.current-tab == 2 : SettingsScreen {
+                if root.current-tab == 3 : SettingsScreen {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -183,6 +302,7 @@ export component MainWindow inherits Window {
                     name-b <=> root.name-b;
                     hub-addr <=> root.hub-addr;
                     key-hex <=> root.key-hex;
+                    connection-configured: root.connection-configured;
                     last-sync-text: root.last-sync-text;
                     error-text: root.error-text;
                     save-settings => { root.save-settings(); }
@@ -191,36 +311,50 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 64px;
+            height: 56px;
             background: Theme.surface;
+            accessible-role: tab-list;
 
-            HorizontalBox {
-                padding: Theme.space-sm;
-                spacing: Theme.space-sm;
+            HorizontalLayout {
+                x: max(0px, (root.width - Theme.page-max-width) / 2);
+                width: min(root.width, Theme.page-max-width);
+                spacing: 0;
 
-                Button {
-                    text: "▦ Calendar";
-                    accessible-label: "Calendar";
-                    primary: root.current-tab == 0;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 0; }
+                Tab {
+                    icon: Icons.overview;
+                    label: "Overview";
+                    active: root.current-tab == 0;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.error-text = ""; root.current-tab = 0; }
                 }
-                Button {
-                    text: "☑ Tasks";
-                    accessible-label: "Tasks";
-                    primary: root.current-tab == 1;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 1; }
+                Tab {
+                    icon: Icons.calendar;
+                    label: "Calendar";
+                    active: root.current-tab == 1;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => {
+                        root.error-text = "";
+                        root.current-tab = 1;
+                        calendar.reveal-agenda();
+                    }
                 }
-                Button {
-                    text: "⚙ Settings";
-                    accessible-label: "Settings";
-                    primary: root.current-tab == 2;
-                    height: Theme.touch-target;
-                    horizontal-stretch: 1;
-                    clicked => { root.current-tab = 2; }
+                Tab {
+                    icon: Icons.tasks;
+                    label: "Tasks";
+                    active: root.current-tab == 2;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.error-text = ""; root.current-tab = 2; }
+                }
+                Tab {
+                    icon: Icons.settings;
+                    label: "Settings";
+                    active: root.current-tab == 3;
+                    min-width: root.tab-width;
+                    max-width: root.tab-width;
+                    activated => { root.error-text = ""; root.current-tab = 3; }
                 }
             }
 
@@ -304,5 +438,11 @@ export component MainWindow inherits Window {
         interval: 60s;
         running: root.sync-retry-pending;
         triggered => { root.sync-now(); }
+    }
+
+    Timer {
+        interval: 60s;
+        running: true;
+        triggered => { root.date-refresh(""); }
     }
 }

@@ -52,7 +52,8 @@ any 64-bit Linux, build for `aarch64-unknown-linux-musl` instead:
 
 ```sh
 rustup target add aarch64-unknown-linux-musl
-cargo build --release -p nest-hub --target aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-musl-gcc \
+  cargo build --release -p nest-hub --target aarch64-unknown-linux-musl
 ```
 
 This needs an `aarch64-linux-musl` cross linker (for example the `aarch64-linux-musl-cross`
@@ -82,7 +83,8 @@ sudo chmod 640 /etc/nest-hub.key
 sudo install -m 0644 packaging/pi/nest-hub.service /etc/systemd/system/nest-hub.service
 ```
 
-The unit runs `/usr/local/bin/nest-hub` with
+The unit file is installed from `packaging/pi/nest-hub.service` and runs
+`/usr/local/bin/nest-hub` with
 `--listen 0.0.0.0:7878 --data-dir /var/lib/nest-hub --key-file /etc/nest-hub.key`.
 It restarts on failure and runs with basic hardening (`NoNewPrivileges`, read-only
 system directories, writable access only to the data directory).

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, CheckBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
-import { ErrorBanner, FieldLabel, PageTitle, SectionTitle, Theme } from "theme.slint";
+import { ErrorBanner, FieldLabel, SectionTitle, Theme } from "theme.slint";
 
 export component SettingsScreen inherits Rectangle {
     in-out property <bool> me-is-b: false;
@@ -10,139 +10,227 @@ export component SettingsScreen inherits Rectangle {
     in-out property <string> key-hex: "";
     in property <string> last-sync-text: "";
     in property <string> error-text: "";
+    in property <bool> connection-configured: false;
+    property <bool> connection-editing: false;
     callback save-settings();
 
     background: Theme.background;
 
     ScrollView {
         VerticalBox {
-            padding: Theme.space-lg;
-            spacing: Theme.space-md;
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
+            spacing: Theme.section-gap;
             alignment: start;
 
-            PageTitle {
-                text: "Settings";
-            }
-
-            SectionTitle {
-                text: "Household";
-            }
-
-            CheckBox {
-                text: "I am person B";
-                checked <=> root.me-is-b;
-                height: 48px;
-            }
-
             VerticalBox {
-                spacing: Theme.space-xs;
+                padding: 0px;
+                spacing: Theme.space-md;
                 alignment: start;
-                FieldLabel { text: "Person A name"; }
-                LineEdit {
-                    text <=> root.name-a;
-                    placeholder-text: "Name";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Person B name"; }
-                LineEdit {
-                    text <=> root.name-b;
-                    placeholder-text: "Name";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            SectionTitle {
-                text: "Connect to home hub";
-            }
-
-            Text {
-                text: "Use your home hub to keep both household members in sync.";
-                font-size: 13px;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
-
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Hub address"; }
-                Text {
-                    text: "Hostname or IP and port, e.g. 192.168.1.10:7777";
-                    font-size: 12px;
-                    color: Theme.text-tertiary;
-                    wrap: word-wrap;
-                }
-                LineEdit {
-                    text <=> root.hub-addr;
-                    placeholder-text: "host:port";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            VerticalBox {
-                spacing: Theme.space-xs;
-                alignment: start;
-                FieldLabel { text: "Pairing key"; }
-                Text {
-                    text: "64 hex characters from your household pairing setup.";
-                    accessible-label: "64 hex characters";
-                    font-size: 12px;
-                    color: Theme.text-tertiary;
-                }
-                LineEdit {
-                    text <=> root.key-hex;
-                    placeholder-text: "64 hex characters";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            ErrorBanner {
-                text: root.error-text;
-            }
-
-            Button {
-                text: "Save";
-                primary: true;
-                height: 48px;
                 horizontal-stretch: 1;
-                clicked => { root.save-settings(); }
+
+                SectionTitle {
+                    text: "Household";
+                }
+
+                CheckBox {
+                    text: root.name-b != ""
+                        ? "This device belongs to " + root.name-b
+                        : "This device belongs to person B";
+                    checked <=> root.me-is-b;
+                    height: 48px;
+                }
+
+                VerticalBox {
+                    padding: 0px;
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Person A name"; }
+                    LineEdit {
+                        accessible-label: "Person A name";
+                        text <=> root.name-a;
+                        placeholder-text: "Name";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                VerticalBox {
+                    padding: 0px;
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    FieldLabel { text: "Person B name"; }
+                    LineEdit {
+                        accessible-label: "Person B name";
+                        text <=> root.name-b;
+                        placeholder-text: "Name";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                    }
+                }
             }
 
-            SectionTitle {
-                text: "Sync status";
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-md;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                SectionTitle {
+                    text: "Connect to home hub";
+                }
+
+                if root.connection-configured && !root.connection-editing : VerticalBox {
+                    padding: 0px;
+                    spacing: Theme.space-sm;
+                    alignment: start;
+                    horizontal-stretch: 1;
+
+                    Rectangle {
+                        height: Theme.card-height;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        border-radius: Theme.radius-md;
+                        horizontal-stretch: 1;
+
+                        Text {
+                            x: Theme.space-md;
+                            y: Theme.space-md;
+                            width: parent.width - 2 * Theme.space-md;
+                            height: parent.height - 2 * Theme.space-md;
+                            text: "Home hub configured";
+                            font-size: 14px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Button {
+                        text: "Edit home hub connection";
+                        accessible-label: "Edit home hub connection";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.connection-editing = true; }
+                    }
+                }
+
+                if !root.connection-configured || root.connection-editing : VerticalBox {
+                    padding: 0px;
+                    spacing: Theme.space-md;
+                    alignment: start;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        text: "Use your home hub to keep both household members in sync.";
+                        font-size: 13px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: Theme.space-xs;
+                        alignment: start;
+                        FieldLabel { text: "Hub address"; }
+                        Text {
+                            text: "Hostname or IP and port, e.g. 192.168.1.10:7777";
+                            font-size: 12px;
+                            color: Theme.text-tertiary;
+                            wrap: word-wrap;
+                        }
+                        LineEdit {
+                            accessible-label: "Hub address";
+                            text <=> root.hub-addr;
+                            placeholder-text: "host:port";
+                            height: 48px;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: Theme.space-xs;
+                        alignment: start;
+                        FieldLabel { text: "Pairing key"; }
+                        Text {
+                            text: "64 hex characters from your household pairing setup.";
+                            accessible-label: "64 hex characters";
+                            font-size: 12px;
+                            color: Theme.text-tertiary;
+                        }
+                        LineEdit {
+                            accessible-label: "Pairing key";
+                            text <=> root.key-hex;
+                            placeholder-text: "64 hex characters";
+                            input-type: InputType.password;
+                            height: 48px;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    if root.connection-configured && root.connection-editing : Button {
+                        text: "Hide connection settings";
+                        accessible-label: "Hide connection settings";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.connection-editing = false; }
+                    }
+                }
             }
 
-            Rectangle {
-                accessible-role: text;
-                accessible-label: root.last-sync-text;
-                height: 64px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                border-radius: Theme.radius-md;
-                drop-shadow-color: Theme.shadow;
-                drop-shadow-blur: Theme.shadow-blur;
-                drop-shadow-offset-y: Theme.shadow-offset-y;
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-md;
+                alignment: start;
+                horizontal-stretch: 1;
 
-                Text {
-                    x: Theme.space-md;
-                    y: Theme.space-md;
-                    width: parent.width - 2 * Theme.space-md;
-                    height: parent.height - 2 * Theme.space-md;
-                    text: root.last-sync-text;
-                    font-size: 14px;
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
+                SectionTitle {
+                    text: "Sync status";
+                }
+
+                Rectangle {
+                    accessible-role: text;
+                    accessible-label: root.last-sync-text;
+                    height: Theme.card-height;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        x: Theme.space-md;
+                        y: Theme.space-md;
+                        width: parent.width - 2 * Theme.space-md;
+                        height: parent.height - 2 * Theme.space-md;
+                        text: root.last-sync-text;
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-md;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                if root.error-text != "" : ErrorBanner {
+                    text: root.error-text;
+                }
+
+                Button {
+                    text: "Save";
+                    primary: true;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.save-settings(); }
                 }
             }
         }

@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { EventRow, OverviewDayData } from "calendar.slint";
+import { TaskRow } from "tasks.slint";
+import { ErrorBanner, SectionTitle, Theme } from "theme.slint";
+
+// Seven-day household at-a-glance: upcoming events grouped by day plus open tasks.
+export component OverviewScreen inherits Rectangle {
+    in property <[OverviewDayData]> overview-sections;
+    in property <[TaskRow]> overview-tasks;
+    in property <bool> has-upcoming-events: false;
+    in property <string> error-text: "";
+
+    callback edit-event(int);
+    callback edit-task(int);
+    callback toggle-task(int, bool);
+
+    background: Theme.background;
+    accessible-role: main;
+    accessible-label: "Overview content";
+
+    ScrollView {
+        VerticalBox {
+            padding-left: Theme.page-gutter;
+            padding-right: Theme.page-gutter;
+            padding-top: Theme.page-padding;
+            padding-bottom: Theme.page-padding;
+            spacing: Theme.section-gap;
+            alignment: start;
+
+            if root.error-text != "" : ErrorBanner {
+                text: root.error-text;
+            }
+
+            if !root.has-upcoming-events : Rectangle {
+                height: Theme.card-height;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                HorizontalLayout {
+                    padding: Theme.space-md;
+
+                    Text {
+                        text: "No upcoming events";
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            for day in root.overview-sections : VerticalBox {
+                spacing: Theme.space-sm;
+                padding: 0px;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                SectionTitle {
+                    text: day.label;
+                    font-size: day.is-today ? Theme.emphasis-size : Theme.section-size;
+                    font-weight: day.is-today ? 700 : 600;
+                    color: day.is-today ? Theme.accent : Theme.text;
+                }
+
+                for event in day.events : Rectangle {
+                    height: Theme.card-height;
+                    background: Theme.surface;
+                    border-width: event-focus.has-focus ? Theme.focus-ring-width : 1px;
+                    border-color: event-focus.has-focus ? Theme.accent : Theme.border;
+                    border-radius: Theme.radius-md;
+                    forward-focus: event-focus;
+
+                    VerticalBox {
+                        padding: Theme.space-md;
+                        spacing: Theme.space-xs;
+                        alignment: center;
+
+                        Text {
+                            text: event.title;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: event.location != "" ? event.time + " · " + event.location : event.time;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                    }
+
+                    event-touch := TouchArea {
+                        accessible-role: button;
+                        accessible-label: event.title + ", " + event.time + " (event " + event.id + ")";
+                        accessible-action-default => { root.edit-event(event.id); }
+                        clicked => { root.edit-event(event.id); }
+                    }
+
+                    event-focus := FocusScope {
+                        x: 0;
+                        width: 0;
+                        key-pressed(event) => {
+                            if (event.text == Key.Space || event.text == Key.Return) {
+                                event-touch.clicked();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+            }
+
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-sm;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                SectionTitle {
+                    text: "Open tasks";
+                }
+
+                if root.overview-tasks.length == 0 : Rectangle {
+                    height: Theme.card-height;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
+
+                    HorizontalLayout {
+                        padding: Theme.space-md;
+
+                        Text {
+                            text: "No open tasks";
+                            font-size: 14px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                for row in root.overview-tasks : Rectangle {
+                    height: Theme.touch-target + 2 * Theme.space-md;
+                    background: Theme.surface;
+                    border-width: task-focus.has-focus ? Theme.focus-ring-width : 1px;
+                    border-color: task-focus.has-focus ? Theme.accent : Theme.border;
+                    border-radius: Theme.radius-md;
+                    forward-focus: task-focus;
+
+                    task-touch := TouchArea {
+                        accessible-role: button;
+                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
+                        accessible-action-default => { root.edit-task(row.id); }
+                        clicked => { root.edit-task(row.id); }
+                    }
+
+                    HorizontalBox {
+                        padding: Theme.space-md;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            accessible-label: "Complete " + row.title + " (task " + row.id + ")";
+                            checked: row.done;
+                            width: 48px;
+                            height: 48px;
+                            toggled => { root.toggle-task(row.id, !row.done); }
+                        }
+
+                        VerticalBox {
+                            padding: 0px;
+                            horizontal-stretch: 1;
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: Theme.space-xs;
+
+                            Text {
+                                text: row.title;
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            if row.due != "" || row.assignee != "" : Text {
+                                text: row.due != "" && row.assignee != ""
+                                    ? row.due + " · " + row.assignee
+                                    : (row.due != "" ? row.due : row.assignee);
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    task-focus := FocusScope {
+                        x: 0;
+                        width: 0;
+                        key-pressed(event) => {
+                            if (event.text == Key.Space || event.text == Key.Return) {
+                                task-touch.clicked();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
