@@ -64,6 +64,13 @@ struct SyncShared {
 
 /// Builds the window on any [`Store`]: the one place UI and logic are wired together.
 pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
+    build_window_with_scheduler(store, Box::new(reminders::PlatformScheduler))
+}
+
+pub fn build_window_with_scheduler(
+    store: Store,
+    reminder_scheduler: Box<dyn reminders::ReminderScheduler>,
+) -> Result<MainWindow, Error> {
     let household = store.load_household()?;
     let settings = store.load_settings()?;
     let clock = Clock::new(settings.device, settings.last_stamp);
@@ -76,7 +83,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
         event_handles: Vec::new(),
         task_handles: Vec::new(),
         editing_event_times: None,
-        reminder_scheduler: Box::new(reminders::PlatformScheduler),
+        reminder_scheduler,
         foreground_timer: slint::Timer::default(),
     }));
     let sync_shared: Arc<Mutex<SyncShared>> = Arc::new(Mutex::new(SyncShared::default()));
@@ -1505,12 +1512,28 @@ pub extern "C" fn nest_ui_foreground() {
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_nunoenes_nest_NestActivity_notifyRustForeground(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) {
+    nest_ui_foreground();
+}
+
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
     let dir = app
         .internal_data_path()
         .expect("Android private data directory unavailable");
-    slint::android::init(app).expect("Slint Android backend failed");
-    run(dir).expect("app failed");
+    slint::android::init(app.clone()).expect("Slint Android backend failed");
+    let store = Store::open(dir).expect("Android store failed");
+    build_window_with_scheduler(
+        store,
+        Box::new(reminders::AndroidScheduler::new(app)),
+    )
+    .and_then(|window| window.run().map_err(|e| Error::Ui(e.to_string())))
+    .expect("app failed");
 }
 
 #[cfg(target_os = "ios")]

@@ -35,6 +35,7 @@ slint = { workspace = true, features = ["backend-winit", "renderer-femtovg", "re
 directories = "6"
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni = "=0.22.4"
 slint = { workspace = true, features = ["backend-android-activity-06", "renderer-software"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]

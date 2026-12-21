@@ -51,6 +51,79 @@ impl ReminderScheduler for PlatformScheduler {
     }
 }
 
+#[cfg(target_os = "android")]
+pub struct AndroidScheduler;
+
+#[cfg(target_os = "android")]
+impl AndroidScheduler {
+    pub fn new(_app: slint::android::AndroidApp) -> Self {
+        Self
+    }
+
+    fn call<R>(
+        f: impl for<'local> FnOnce(
+            &mut jni::Env<'local>,
+        ) -> Result<R, jni::errors::Error>,
+    ) -> Result<R, jni::errors::Error> {
+        let vm = jni::JavaVM::singleton()?;
+        vm.attach_current_thread(f)
+    }
+}
+
+#[cfg(target_os = "android")]
+impl ReminderScheduler for AndroidScheduler {
+    fn request_permission(&mut self) -> ReminderStatus {
+        let result = Self::call(|env| {
+            env.call_static_method(
+                "com/nunoenes/nest/ReminderBridge",
+                "permissionStatus",
+                "()I",
+                &[],
+            )?
+            .i()
+        });
+        match result {
+            Ok(0) => ReminderStatus::Ready,
+            Ok(1) => ReminderStatus::PermissionDenied,
+            Ok(_) | Err(_) => ReminderStatus::Unsupported,
+        }
+    }
+
+    fn cancel_all(&mut self) -> Result<(), ReminderError> {
+        Self::call(|env| {
+            env.call_static_method(
+                "com/nunoenes/nest/ReminderBridge",
+                "cancelAll",
+                "()V",
+                &[],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| ReminderError::Native(error.to_string()))
+    }
+
+    fn schedule(&mut self, request: &ReminderRequest) -> Result<(), ReminderError> {
+        Self::call(|env| {
+            let id = env.new_string(&request.id)?;
+            let title = env.new_string(&request.title)?;
+            let id = id.into();
+            let title = title.into();
+            env.call_static_method(
+                "com/nunoenes/nest/ReminderBridge",
+                "schedule",
+                "(Ljava/lang/String;JLjava/lang/String;)V",
+                &[
+                    jni::objects::JValue::Object(&id),
+                    jni::objects::JValue::Long(request.trigger_ms),
+                    jni::objects::JValue::Object(&title),
+                ],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| ReminderError::Native(error.to_string()))
+    }
+}
+
 pub fn reconcile_reminders(
     household: &Household,
     settings: &mut Settings,

@@ -3246,6 +3246,7 @@ dependencies = [
  "directories",
  "i-slint-backend-testing",
  "jiff",
+ "jni 0.22.4",
  "nest-core",
  "nest-hub",
  "nest-sync",
