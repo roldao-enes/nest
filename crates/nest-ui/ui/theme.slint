@@ -6,16 +6,19 @@ import { Palette } from "std-widgets.slint";
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
-    out property <brush> background: Palette.background;
-    out property <brush> surface: dark ? #242424 : #ffffff;
-    out property <brush> surface-muted: Palette.alternate-background;
-    out property <brush> text: Palette.foreground;
-    out property <brush> text-secondary: dark ? #FFFFFFC9 : #00000099;
-    out property <brush> text-tertiary: dark ? #FFFFFF8A : #0000008A;
-    out property <brush> border: dark ? #FFFFFF3D : #0000003D;
-    out property <brush> accent: Palette.accent-background;
-    out property <brush> accent-text: Palette.accent-foreground;
-    out property <brush> accent-soft: dark ? #60CDFF24 : #005FB814;
+    out property <string> font-family: "IBM Plex Sans";
+    out property <string> mono-font-family: "IBM Plex Mono";
+
+    out property <brush> background: dark ? #101014 : #D8D7CF;
+    out property <brush> surface: dark ? #16171D : #EDEDE8;
+    out property <brush> surface-muted: dark ? #20232B : #F4F1D0;
+    out property <brush> text: dark ? #F4F1D0 : #101014;
+    out property <brush> text-secondary: dark ? #F4F1D0C9 : #101014B3;
+    out property <brush> text-tertiary: dark ? #F4F1D08A : #10101480;
+    out property <brush> border: dark ? #F4F1D03D : #1010143D;
+    out property <brush> accent: dark ? #66A8D4 : #337FA6;
+    out property <brush> accent-text: dark ? #101014 : #F4F1D0;
+    out property <brush> accent-soft: dark ? #66A8D424 : #337FA624;
     out property <brush> danger: dark ? #FF99A4 : #C42B1C;
     out property <brush> danger-surface: dark ? #FF99A41F : #C42B1C14;
     out property <brush> success: dark ? #6CCB5F : #0F7B0F;
@@ -56,6 +59,7 @@ export global Theme {
 }
 
 export component PageTitle inherits Text {
+    font-family: Theme.font-family;
     font-size: Theme.title-size;
     font-weight: 700;
     color: Theme.text;
@@ -63,6 +67,7 @@ export component PageTitle inherits Text {
 }
 
 export component SectionTitle inherits Text {
+    font-family: Theme.font-family;
     font-size: Theme.section-size;
     font-weight: 600;
     color: Theme.text;
@@ -70,6 +75,7 @@ export component SectionTitle inherits Text {
 }
 
 export component FieldLabel inherits Text {
+    font-family: Theme.font-family;
     font-size: Theme.caption-size;
     font-weight: 500;
     color: Theme.text-secondary;
@@ -91,6 +97,7 @@ export component ErrorBanner inherits Rectangle {
 
         Text {
             text: root.text;
+            font-family: Theme.font-family;
             color: Theme.danger;
             font-size: Theme.caption-size;
             wrap: word-wrap;
@@ -188,6 +195,7 @@ export component DestructiveButton inherits Rectangle {
 
         Text {
             text: root.text;
+            font-family: Theme.font-family;
             color: Theme.danger;
             font-size: Theme.body-size;
             horizontal-alignment: center;

@@ -86,6 +86,7 @@ component Tab inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "Nest";
+    default-font-family: Theme.font-family;
     preferred-width: 420px;
     preferred-height: 640px;
     min-width: 360px;
@@ -205,6 +206,7 @@ export component MainWindow inherits Window {
 
                     Text {
                         text: root.sync-status-label;
+                        font-family: Theme.mono-font-family;
                         color: root.sync-status-color;
                         font-size: Theme.caption-size;
                         vertical-alignment: center;
