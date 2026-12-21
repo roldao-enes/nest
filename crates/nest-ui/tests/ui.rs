@@ -91,6 +91,45 @@ fn refresh_is_not_actionable_while_syncing() {
 }
 
 #[test]
+fn calendar_uses_month_grid_and_selected_day_agenda() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+
+    for label in ["Previous month", "Next month", "Add event"] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
+    assert!(has_accessible_label(&ui, "Events on 2027-05-10"));
+
+    let next = ElementHandle::find_by_accessible_label(&ui, "Next month")
+        .next()
+        .expect("next month button");
+    next.invoke_accessible_default_action();
+    assert_eq!(ui.get_view_month().as_str(), "2027-06");
+
+    let add = ElementHandle::find_by_accessible_label(&ui, "Add event")
+        .next()
+        .expect("add event button");
+    add.invoke_accessible_default_action();
+    assert!(ui.get_editor_open());
+    ui.set_editor_title("Dentist".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.invoke_save_event();
+    let event_id = ui.get_day_events().iter().next().expect("event row").id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})")
+    ));
+}
+
+#[test]
 fn calendar_controls_and_errors_are_accessible() {
     i_slint_backend_testing::init_no_event_loop();
     let dir = tempfile::tempdir().unwrap();

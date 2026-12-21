@@ -52,7 +52,7 @@ export component CalendarScreen inherits Rectangle {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "‹";
+                    text: Theme.icon-previous;
                     accessible-label: "Previous month";
                     width: 48px;
                     height: 48px;
@@ -68,7 +68,7 @@ export component CalendarScreen inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 Button {
-                    text: "›";
+                    text: Theme.icon-next;
                     accessible-label: "Next month";
                     width: 48px;
                     height: 48px;
@@ -239,16 +239,8 @@ export component CalendarScreen inherits Rectangle {
                 }
             }
 
-            Button {
-                text: "Add event";
-                primary: true;
-                height: 48px;
-                horizontal-stretch: 1;
-                clicked => { root.new-event(); }
-            }
-
             SectionTitle {
-                text: "Events";
+                text: "Events on " + root.selected-day;
             }
 
             if root.day-events.length == 0 : Rectangle {
@@ -277,6 +269,9 @@ export component CalendarScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 border-radius: Theme.radius-md;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-blur: Theme.shadow-blur;
+                drop-shadow-offset-y: Theme.shadow-offset-y;
 
                 VerticalBox {
                     padding: Theme.space-md;
@@ -303,6 +298,15 @@ export component CalendarScreen inherits Rectangle {
                     accessible-label: row.title + ", " + row.time + " (event " + row.id + ")";
                     clicked => { root.edit-event(row.id); }
                 }
+            }
+
+            Button {
+                text: Theme.icon-add + "  Add event";
+                accessible-label: "Add event";
+                primary: true;
+                height: 48px;
+                horizontal-stretch: 1;
+                clicked => { root.new-event(); }
             }
         }
     }
