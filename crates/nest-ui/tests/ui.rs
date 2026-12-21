@@ -46,6 +46,243 @@ fn month_cell_has_events(ui: &nest_ui::MainWindow, date: &str) -> Option<bool> {
         .map(|cell| cell.has_events)
 }
 
+fn overview_event_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
+    let mut titles = Vec::new();
+    for day in ui.get_overview_days().iter() {
+        for event in day.events.iter() {
+            titles.push(event.title.to_string());
+        }
+    }
+    titles
+}
+
+fn overview_task_titles(ui: &nest_ui::MainWindow) -> Vec<String> {
+    ui.get_overview_tasks()
+        .iter()
+        .map(|row| row.title.to_string())
+        .collect()
+}
+
+#[test]
+fn overview_screen_and_navigation() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.set_today("2027-05-09".into());
+    ui.invoke_date_refresh("2027-05-10".into());
+
+    assert_eq!(ui.get_current_tab(), 0);
+    for label in [
+        "Overview",
+        "Overview content",
+        "No upcoming events",
+        "Open tasks",
+        "No open tasks",
+    ] {
+        assert!(
+            has_accessible_label(&ui, label),
+            "missing accessible label {label:?}"
+        );
+    }
+
+    ui.invoke_new_event();
+    ui.set_editor_title("Dentist".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.invoke_save_event();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert_eq!(overview_event_titles(&ui), vec!["Dentist"]);
+    let event_id = ui
+        .get_overview_days()
+        .iter()
+        .flat_map(|day| day.events.iter().map(|event| event.id).collect::<Vec<_>>())
+        .next()
+        .expect("overview event id");
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})")
+    ));
+
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy milk".into());
+    ui.invoke_save_task();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert_eq!(overview_task_titles(&ui), vec!["Buy milk"]);
+    let task_id = ui
+        .get_overview_tasks()
+        .iter()
+        .find(|row| row.title.as_str() == "Buy milk")
+        .expect("overview task")
+        .id;
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Complete Buy milk (task {task_id})")
+    ));
+    assert!(has_accessible_label(
+        &ui,
+        &format!("Edit Buy milk (task {task_id})")
+    ));
+
+    let event_row = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})"),
+    )
+    .next()
+    .expect("overview event row");
+    event_row.invoke_accessible_default_action();
+    assert!(ui.get_editor_open());
+    assert_eq!(ui.get_editor_title().as_str(), "Dentist");
+    ui.invoke_cancel_edit();
+
+    let edit_task =
+        ElementHandle::find_by_accessible_label(&ui, &format!("Edit Buy milk (task {task_id})"))
+            .next()
+            .expect("overview edit task");
+    edit_task.invoke_accessible_default_action();
+    assert!(ui.get_task_editor_open());
+    assert_eq!(ui.get_task_editor_title().as_str(), "Buy milk");
+    ui.invoke_cancel_task_edit();
+
+    let checkbox = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Complete Buy milk (task {task_id})"),
+    )
+    .next()
+    .expect("overview task checkbox");
+    checkbox.invoke_accessible_default_action();
+    assert_eq!(ui.get_error_text().as_str(), "");
+    assert!(overview_task_titles(&ui).is_empty());
+    assert!(has_accessible_label(&ui, "No open tasks"));
+    assert!(
+        ui.get_task_rows()
+            .iter()
+            .any(|row| row.id == task_id && row.done)
+    );
+
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    assert_eq!(ui.get_current_tab(), 1);
+    for label in ["Previous month", "Next month", "Add event"] {
+        assert!(has_accessible_label(&ui, label), "missing {label:?}");
+    }
+
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .next()
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+    assert_eq!(ui.get_current_tab(), 2);
+    assert!(has_accessible_label(&ui, "Add task"));
+
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .next()
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+    assert_eq!(ui.get_current_tab(), 3);
+    for label in ["I am person B", "Connect to home hub", "Save"] {
+        assert!(has_accessible_label(&ui, label), "missing {label:?}");
+    }
+
+    let overview_tab = ElementHandle::find_by_accessible_label(&ui, "Overview")
+        .next()
+        .expect("overview tab");
+    overview_tab.invoke_accessible_default_action();
+    assert_eq!(ui.get_current_tab(), 0);
+    assert!(has_accessible_label(&ui, "Overview content"));
+}
+
+#[test]
+fn overview_rolls_over_at_midnight() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.set_zone("UTC".into());
+    ui.set_today("2027-05-09".into());
+    ui.invoke_date_refresh("2027-05-10".into());
+    assert_eq!(ui.get_today().as_str(), "2027-05-10");
+    assert_eq!(ui.get_selected_day().as_str(), "2027-05-10");
+    assert_eq!(ui.get_selected_day_label().as_str(), "10th");
+    let dates: Vec<String> = ui
+        .get_overview_days()
+        .iter()
+        .map(|day| day.date.to_string())
+        .collect();
+    assert_eq!(
+        dates,
+        vec![
+            "2027-05-10",
+            "2027-05-11",
+            "2027-05-12",
+            "2027-05-13",
+            "2027-05-14",
+            "2027-05-15",
+            "2027-05-16"
+        ]
+    );
+
+    ui.invoke_new_event();
+    ui.set_editor_title("Tomorrow event".into());
+    ui.set_editor_start("2027-05-11 09:00".into());
+    ui.set_editor_end("2027-05-11 10:00".into());
+    ui.invoke_save_event();
+    assert_eq!(ui.get_error_text().as_str(), "");
+
+    ui.invoke_date_refresh("2027-05-11".into());
+    assert_eq!(ui.get_today().as_str(), "2027-05-11");
+    assert_eq!(ui.get_selected_day().as_str(), "2027-05-11");
+    assert_eq!(ui.get_selected_day_label().as_str(), "11th");
+    let dates: Vec<String> = ui
+        .get_overview_days()
+        .iter()
+        .map(|day| day.date.to_string())
+        .collect();
+    assert_eq!(
+        dates,
+        vec![
+            "2027-05-11",
+            "2027-05-12",
+            "2027-05-13",
+            "2027-05-14",
+            "2027-05-15",
+            "2027-05-16",
+            "2027-05-17"
+        ]
+    );
+    let first_day = ui.get_overview_days().iter().next().expect("first day");
+    assert_eq!(first_day.label.as_str(), "Today · 11 May");
+    let first_event = first_day
+        .events
+        .iter()
+        .next()
+        .expect("tomorrow event is now today's event");
+    assert_eq!(first_event.title.as_str(), "Tomorrow event");
+
+    ui.invoke_date_refresh("2027-06-01".into());
+    assert_eq!(ui.get_today().as_str(), "2027-06-01");
+    assert_eq!(ui.get_selected_day().as_str(), "2027-06-01");
+    assert_eq!(ui.get_view_month().as_str(), "2027-06");
+    let dates: Vec<String> = ui
+        .get_overview_days()
+        .iter()
+        .map(|day| day.date.to_string())
+        .collect();
+    assert_eq!(
+        dates,
+        vec![
+            "2027-06-01",
+            "2027-06-02",
+            "2027-06-03",
+            "2027-06-04",
+            "2027-06-05",
+            "2027-06-06",
+            "2027-06-07"
+        ]
+    );
+}
+
 #[test]
 fn main_window_exposes_accessible_shell_controls() {
     i_slint_backend_testing::init_no_event_loop();
@@ -100,6 +337,10 @@ fn calendar_uses_month_grid_and_selected_day_agenda() {
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
     ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
     ui.set_zone("UTC".into());
     ui.invoke_select_day("2027-05-10".into());
     assert_eq!(accessible_label_count(&ui, "2027-05-10"), 1);
@@ -140,6 +381,10 @@ fn calendar_heading_uses_ordinal_day_number() {
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
     ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
     ui.set_zone("UTC".into());
     ui.invoke_select_day("2027-05-18".into());
 
@@ -271,6 +516,10 @@ fn calendar_controls_and_errors_are_accessible() {
     let dir = tempfile::tempdir().unwrap();
     let ui = nest_ui::build_window(dir.path().into()).unwrap();
     ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .next()
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
     ui.set_zone("UTC".into());
     ui.invoke_select_day("2027-05-10".into());
     assert_eq!(ui.get_view_month().as_str(), "2027-05");
@@ -801,6 +1050,55 @@ fn sync_at_start_pulls_the_partners_events() {
             .live_events()
             .iter()
             .any(|(_, draft)| draft.title == "Partner event")
+    );
+    serve.join().unwrap().unwrap();
+}
+
+#[test]
+fn overview_refreshes_after_successful_sync() {
+    i_slint_backend_testing::init_no_event_loop();
+    let client_dir = tempfile::tempdir().unwrap();
+    let hub_dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    seed_hub_household(
+        hub_dir.path(),
+        "Partner event",
+        ms("UTC", 2027, 5, 10, 9, 0),
+        now_ms(),
+    );
+    seed_client_settings(client_dir.path(), &addr);
+
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let hub_path = hub_dir.path().to_path_buf();
+    let serve = thread::spawn(move || {
+        let store = Store::open(&hub_path).unwrap();
+        let mut handle = |theirs: Household| -> Result<Household, String> {
+            ready_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            let mut household = store.load_household().unwrap();
+            household.merge(&theirs);
+            store.save_household(&household).unwrap();
+            Ok(household)
+        };
+        nest_sync::serve_one(&listener, &KEY, Duration::from_secs(5), &mut handle)
+    });
+
+    let ui = nest_ui::build_window(client_dir.path().into()).unwrap();
+    ready_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the sync must reach the hub handler");
+    ui.set_zone("UTC".into());
+    ui.set_today("2027-05-09".into());
+    ui.invoke_date_refresh("2027-05-10".into());
+    release_tx.send(()).unwrap();
+    wait_for_sync_status(&ui, "Synced");
+
+    let titles = overview_event_titles(&ui);
+    assert!(
+        titles.contains(&"Partner event".to_string()),
+        "overview missing synced event: {titles:?}"
     );
     serve.join().unwrap().unwrap();
 }

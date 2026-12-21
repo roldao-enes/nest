@@ -79,11 +79,14 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
 
     let zone = TimeZone::system().iana_name().unwrap_or("UTC").to_string();
     let (year, month, day) = today_in(&zone);
+    let today = format!("{year:04}-{month:02}-{day:02}");
     ui.set_zone(zone.into());
-    ui.set_selected_day(format!("{year:04}-{month:02}-{day:02}").into());
+    ui.set_today(today.clone().into());
+    ui.set_selected_day(today.into());
     ui.set_view_month(format!("{year:04}-{month:02}").into());
     refresh_calendar(&ui, &state);
     refresh_tasks(&ui, &state);
+    refresh_overview(&ui, &state);
 
     let weak = ui.as_weak();
     ui.on_save_settings({
@@ -95,6 +98,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     Ok(()) => {
                         ui.set_error_text("".into());
                         refresh_tasks(&ui, &state);
+                        refresh_overview(&ui, &state);
                     }
                     Err(error) => ui.set_error_text(error.to_string().into()),
                 }
@@ -248,6 +252,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     ui.set_editor_id(saved_id);
                     ui.set_editor_open(false);
                     refresh_calendar(&ui, &state);
+                    refresh_overview(&ui, &state);
                 }
                 Err(error) => ui.set_error_text(error.into()),
             }
@@ -283,6 +288,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                         ui.set_editor_id(0);
                     }
                     refresh_calendar(&ui, &state);
+                    refresh_overview(&ui, &state);
                 }
                 Err(error) => ui.set_error_text(error.into()),
             }
@@ -357,6 +363,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     ui.set_task_editor_id(saved_id);
                     ui.set_task_editor_open(false);
                     refresh_tasks(&ui, &state);
+                    refresh_overview(&ui, &state);
                 }
                 Err(error) => ui.set_error_text(error.into()),
             }
@@ -392,6 +399,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                         ui.set_task_editor_id(0);
                     }
                     refresh_tasks(&ui, &state);
+                    refresh_overview(&ui, &state);
                 }
                 Err(error) => ui.set_error_text(error.into()),
             }
@@ -433,6 +441,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                 Ok(()) => {
                     ui.set_error_text("".into());
                     refresh_tasks(&ui, &state);
+                    refresh_overview(&ui, &state);
                 }
                 Err(error) => ui.set_error_text(error.into()),
             }
@@ -472,6 +481,38 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
             if let Some(result) = pending {
                 apply_sync_result(&ui, &state, result);
             }
+        }
+    });
+
+    ui.on_date_refresh({
+        let weak = weak.clone();
+        let state = state.clone();
+        move |supplied| {
+            let Some(ui) = weak.upgrade() else { return };
+            let zone = ui.get_zone().to_string();
+            let current = if supplied.as_str().trim().is_empty() {
+                let (year, month, day) = today_in(&zone);
+                format!("{year:04}-{month:02}-{day:02}")
+            } else {
+                match parse_iso_date(supplied.as_str()) {
+                    Some((year, month, day)) => format!("{year:04}-{month:02}-{day:02}"),
+                    None => {
+                        ui.set_error_text("Invalid date; use YYYY-MM-DD".into());
+                        return;
+                    }
+                }
+            };
+            if ui.get_today().as_str() == current {
+                return;
+            }
+            ui.set_today(current.clone().into());
+            ui.set_selected_day(current.clone().into());
+            if let Some((year, month, _)) = parse_iso_date(&current) {
+                ui.set_view_month(format!("{year:04}-{month:02}").into());
+            }
+            ui.set_error_text("".into());
+            refresh_calendar(&ui, &state);
+            refresh_overview(&ui, &state);
         }
     });
 
@@ -574,6 +615,7 @@ fn apply_sync_result(
         Ok(()) => {
             refresh_calendar(ui, state);
             refresh_tasks(ui, state);
+            refresh_overview(ui, state);
             ui.set_last_sync_text(last_sync_text(Some(now)).into());
             ui.set_sync_status("Synced".into());
             ui.set_sync_retry_pending(false);
@@ -932,6 +974,31 @@ fn refresh_tasks(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
         viewmodel::task_rows(&state.household)
     };
     ui.set_task_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+/// Recomputes the seven-day Overview and its open-task list from the household.
+fn refresh_overview(ui: &MainWindow, state: &Rc<RefCell<AppState>>) {
+    let zone = ui.get_zone().to_string();
+    let today_text = ui.get_today().to_string();
+    let today = parse_iso_date(&today_text).unwrap_or_else(|| today_in(&zone));
+    let (days, tasks, has_events) = {
+        let state = state.borrow();
+        let days = viewmodel::overview_days(&state.household, today, &zone);
+        let has_events = days.iter().any(|day| !day.events.is_empty());
+        let tasks = viewmodel::overview_tasks(&state.household, &zone);
+        (days, tasks, has_events)
+    };
+    let days: Vec<OverviewDayData> = days
+        .into_iter()
+        .map(|day| OverviewDayData {
+            date: day.date.into(),
+            label: day.label.into(),
+            events: slint::ModelRc::new(slint::VecModel::from(day.events)),
+        })
+        .collect();
+    ui.set_overview_days(slint::ModelRc::new(slint::VecModel::from(days)));
+    ui.set_overview_tasks(slint::ModelRc::new(slint::VecModel::from(tasks)));
+    ui.set_overview_has_events(has_events);
 }
 
 /// Reads the task editor fields from the UI, validates them and stores the task. Returns the

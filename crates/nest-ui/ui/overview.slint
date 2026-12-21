@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Button, CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { EventRow, OverviewDayData } from "calendar.slint";
+import { TaskRow } from "tasks.slint";
+import { ErrorBanner, PageTitle, SectionTitle, Theme } from "theme.slint";
+
+// Seven-day household at-a-glance: upcoming events grouped by day plus open tasks.
+export component OverviewScreen inherits Rectangle {
+    in property <[OverviewDayData]> overview-days;
+    in property <[TaskRow]> overview-tasks;
+    in property <bool> has-upcoming-events: false;
+    in property <string> error-text: "";
+
+    callback edit-event(int);
+    callback edit-task(int);
+    callback toggle-task(int, bool);
+
+    background: Theme.background;
+    accessible-role: main;
+    accessible-label: "Overview content";
+
+    ScrollView {
+        VerticalBox {
+            padding: Theme.space-lg;
+            spacing: Theme.space-md;
+            alignment: start;
+
+            PageTitle {
+                text: "Overview";
+            }
+
+            ErrorBanner {
+                text: root.error-text;
+            }
+
+            if !root.has-upcoming-events : Rectangle {
+                height: 64px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                HorizontalLayout {
+                    padding: Theme.space-md;
+
+                    Text {
+                        text: "No upcoming events";
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            for day in root.overview-days : VerticalBox {
+                visible: day.events.length > 0;
+                spacing: Theme.space-sm;
+                alignment: start;
+
+                SectionTitle {
+                    text: day.label;
+                }
+
+                for event in day.events : Rectangle {
+                    height: 64px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius-md;
+                    drop-shadow-color: Theme.shadow;
+                    drop-shadow-blur: Theme.shadow-blur;
+                    drop-shadow-offset-y: Theme.shadow-offset-y;
+
+                    VerticalBox {
+                        padding: Theme.space-md;
+                        spacing: 4px;
+                        alignment: center;
+
+                        Text {
+                            text: event.title;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: event.location != "" ? event.time + " · " + event.location : event.time;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                    }
+
+                    TouchArea {
+                        accessible-role: button;
+                        accessible-label: event.title + ", " + event.time + " (event " + event.id + ")";
+                        accessible-action-default => { root.edit-event(event.id); }
+                        clicked => { root.edit-event(event.id); }
+                    }
+                }
+            }
+
+            SectionTitle {
+                text: "Open tasks";
+            }
+
+            if root.overview-tasks.length == 0 : Rectangle {
+                height: 64px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                HorizontalLayout {
+                    padding: Theme.space-md;
+
+                    Text {
+                        text: "No open tasks";
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            for row in root.overview-tasks : Rectangle {
+                height: 64px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-md;
+
+                HorizontalBox {
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
+
+                    CheckBox {
+                        accessible-label: "Complete " + row.title + " (task " + row.id + ")";
+                        checked: row.done;
+                        width: 48px;
+                        height: 48px;
+                        toggled => { root.toggle-task(row.id, !row.done); }
+                    }
+
+                    VerticalBox {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: row.title;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            visible: row.due != "" || row.assignee != "";
+                            text: row.due != "" && row.assignee != ""
+                                ? row.due + " · " + row.assignee
+                                : (row.due != "" ? row.due : row.assignee);
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            overflow: elide;
+                        }
+                    }
+
+                    Button {
+                        text: Theme.icon-edit;
+                        accessible-label: "Edit " + row.title + " (task " + row.id + ")";
+                        width: 56px;
+                        height: 48px;
+                        clicked => { root.edit-task(row.id); }
+                    }
+                }
+            }
+        }
+    }
+}

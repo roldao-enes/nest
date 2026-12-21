@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
-import { CalendarScreen, DayCell, EventRow } from "calendar.slint";
+import { CalendarScreen, DayCell, EventRow, OverviewDayData } from "calendar.slint";
 import { EventEditor } from "event_editor.slint";
+import { OverviewScreen } from "overview.slint";
 import { SettingsScreen } from "settings.slint";
 import { TaskEditor, TaskRow, TasksScreen } from "tasks.slint";
 import { Theme } from "theme.slint";
@@ -24,6 +25,7 @@ export component MainWindow inherits Window {
     in-out property <bool> sync-retry-pending: false;
     in-out property <string> error-text: "";
     in-out property <string> zone: "UTC";
+    in-out property <string> today: "";
     in-out property <string> view-month: "";
     in-out property <string> month-title: "";
     in-out property <int> month-start-offset: 0;
@@ -31,6 +33,9 @@ export component MainWindow inherits Window {
     in-out property <string> selected-day-label: "";
     in-out property <[DayCell]> month-days;
     in-out property <[EventRow]> day-events;
+    in-out property <[OverviewDayData]> overview-days;
+    in-out property <[TaskRow]> overview-tasks;
+    in-out property <bool> overview-has-events: false;
     in-out property <bool> editor-open: false;
     in-out property <int> editor-id: 0;
     in-out property <string> editor-title: "";
@@ -49,7 +54,7 @@ export component MainWindow inherits Window {
     in-out property <bool> task-editor-done: false;
     in-out property <string> task-editor-due: "";
     in-out property <int> task-editor-assignee: 0;
-    property <int> current-tab: 0;
+    in-out property <int> current-tab: 0;
     property <string> sync-status-label: root.sync-status == ""
         ? "Not synced"
         : (root.sync-status == "Synced" && root.last-sync-text != ""
@@ -77,6 +82,7 @@ export component MainWindow inherits Window {
     callback cancel-task-edit();
     callback sync-now();
     callback pump-sync();
+    callback date-refresh(string);
 
     VerticalBox {
         spacing: 0px;
@@ -146,7 +152,20 @@ export component MainWindow inherits Window {
                 height: parent.height;
                 background: Theme.background;
 
-                if root.current-tab == 0 : CalendarScreen {
+                if root.current-tab == 0 : OverviewScreen {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    overview-days: root.overview-days;
+                    overview-tasks: root.overview-tasks;
+                    has-upcoming-events: root.overview-has-events;
+                    error-text: root.error-text;
+                    edit-event(id) => { root.edit-event(id); }
+                    edit-task(id) => { root.edit-task(id); }
+                    toggle-task(id, done) => { root.toggle-task(id, done); }
+                }
+                if root.current-tab == 1 : CalendarScreen {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -163,7 +182,7 @@ export component MainWindow inherits Window {
                     edit-event(id) => { root.edit-event(id); }
                     new-event => { root.new-event(); }
                 }
-                if root.current-tab == 1 : TasksScreen {
+                if root.current-tab == 2 : TasksScreen {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -175,7 +194,7 @@ export component MainWindow inherits Window {
                     delete-task(id) => { root.delete-task(id); }
                     toggle-task(id, done) => { root.toggle-task(id, done); }
                 }
-                if root.current-tab == 2 : SettingsScreen {
+                if root.current-tab == 3 : SettingsScreen {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -201,28 +220,36 @@ export component MainWindow inherits Window {
                 spacing: Theme.space-sm;
 
                 Button {
-                    text: "▦ Calendar";
-                    accessible-label: "Calendar";
+                    text: "⌂ Overview";
+                    accessible-label: "Overview";
                     primary: root.current-tab == 0;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 0; }
                 }
                 Button {
-                    text: "☑ Tasks";
-                    accessible-label: "Tasks";
+                    text: "▦ Calendar";
+                    accessible-label: "Calendar";
                     primary: root.current-tab == 1;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 1; }
                 }
                 Button {
-                    text: "⚙ Settings";
-                    accessible-label: "Settings";
+                    text: "☑ Tasks";
+                    accessible-label: "Tasks";
                     primary: root.current-tab == 2;
                     height: Theme.touch-target;
                     horizontal-stretch: 1;
                     clicked => { root.current-tab = 2; }
+                }
+                Button {
+                    text: "⚙ Settings";
+                    accessible-label: "Settings";
+                    primary: root.current-tab == 3;
+                    height: Theme.touch-target;
+                    horizontal-stretch: 1;
+                    clicked => { root.current-tab = 3; }
                 }
             }
 
@@ -306,5 +333,11 @@ export component MainWindow inherits Window {
         interval: 60s;
         running: root.sync-retry-pending;
         triggered => { root.sync-now(); }
+    }
+
+    Timer {
+        interval: 60s;
+        running: true;
+        triggered => { root.date-refresh(""); }
     }
 }
