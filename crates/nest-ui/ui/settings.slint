@@ -26,6 +26,7 @@ export component SettingsScreen inherits Rectangle {
             alignment: start;
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-md;
                 alignment: start;
                 horizontal-stretch: 1;
@@ -43,6 +44,7 @@ export component SettingsScreen inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Person A name"; }
@@ -55,6 +57,7 @@ export component SettingsScreen inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Person B name"; }
@@ -68,6 +71,7 @@ export component SettingsScreen inherits Rectangle {
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-md;
                 alignment: start;
                 horizontal-stretch: 1;
@@ -77,12 +81,13 @@ export component SettingsScreen inherits Rectangle {
                 }
 
                 if root.connection-configured && !root.connection-editing : VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-sm;
                     alignment: start;
                     horizontal-stretch: 1;
 
                     Rectangle {
-                        height: 64px;
+                        height: Theme.card-height;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.border;
@@ -111,6 +116,7 @@ export component SettingsScreen inherits Rectangle {
                 }
 
                 if !root.connection-configured || root.connection-editing : VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-md;
                     alignment: start;
                     horizontal-stretch: 1;
@@ -123,6 +129,7 @@ export component SettingsScreen inherits Rectangle {
                     }
 
                     VerticalBox {
+                        padding: 0px;
                         spacing: Theme.space-xs;
                         alignment: start;
                         FieldLabel { text: "Hub address"; }
@@ -141,6 +148,7 @@ export component SettingsScreen inherits Rectangle {
                     }
 
                     VerticalBox {
+                        padding: 0px;
                         spacing: Theme.space-xs;
                         alignment: start;
                         FieldLabel { text: "Pairing key"; }
@@ -167,21 +175,10 @@ export component SettingsScreen inherits Rectangle {
                         clicked => { root.connection-editing = false; }
                     }
                 }
-
-                if root.error-text != "" : ErrorBanner {
-                    text: root.error-text;
-                }
-
-                Button {
-                    text: "Save";
-                    primary: true;
-                    height: 48px;
-                    horizontal-stretch: 1;
-                    clicked => { root.save-settings(); }
-                }
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-md;
                 alignment: start;
                 horizontal-stretch: 1;
@@ -193,7 +190,7 @@ export component SettingsScreen inherits Rectangle {
                 Rectangle {
                     accessible-role: text;
                     accessible-label: root.last-sync-text;
-                    height: 64px;
+                    height: Theme.card-height;
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.border;
@@ -211,6 +208,25 @@ export component SettingsScreen inherits Rectangle {
                         wrap: word-wrap;
                         vertical-alignment: center;
                     }
+                }
+            }
+
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-md;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                if root.error-text != "" : ErrorBanner {
+                    text: root.error-text;
+                }
+
+                Button {
+                    text: "Save";
+                    primary: true;
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    clicked => { root.save-settings(); }
                 }
             }
         }

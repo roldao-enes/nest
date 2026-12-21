@@ -39,8 +39,10 @@ export global Theme {
 
     out property <length> touch-target: 48px;
     out property <length> page-max-width: 560px;
-    out property <length> page-gutter: 12px;
+    out property <length> page-gutter: 16px;
+    out property <length> page-gutter-compact: 12px;
     out property <length> page-padding: 16px;
+    out property <length> card-height: 64px;
     out property <length> section-gap: 24px;
     out property <length> focus-ring-width: 2px;
     out property <length> title-size: 26px;
@@ -85,7 +87,7 @@ export component ErrorBanner inherits Rectangle {
     border-radius: Theme.radius-sm;
 
     HorizontalLayout {
-        padding: Theme.space-sm;
+        padding: Theme.space-md;
 
         Text {
             text: root.text;

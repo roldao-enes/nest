@@ -168,6 +168,12 @@ export component MainWindow inherits Window {
     callback pump-sync();
     callback date-refresh(string);
 
+    public function reveal-calendar-agenda() {
+        if root.current-tab == 1 {
+            calendar.reveal-agenda();
+        }
+    }
+
     VerticalBox {
         spacing: 0px;
         padding: 0px;
@@ -257,7 +263,8 @@ export component MainWindow inherits Window {
                     edit-task(id) => { root.edit-task(id); }
                     toggle-task(id, done) => { root.toggle-task(id, done); }
                 }
-                if root.current-tab == 1 : CalendarScreen {
+                calendar := CalendarScreen {
+                    visible: root.current-tab == 1;
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -327,7 +334,11 @@ export component MainWindow inherits Window {
                     active: root.current-tab == 1;
                     min-width: root.tab-width;
                     max-width: root.tab-width;
-                    activated => { root.error-text = ""; root.current-tab = 1; }
+                    activated => {
+                        root.error-text = "";
+                        root.current-tab = 1;
+                        calendar.reveal-agenda();
+                    }
                 }
                 Tab {
                     icon: Icons.tasks;

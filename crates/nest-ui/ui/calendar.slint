@@ -40,28 +40,51 @@ export component CalendarScreen inherits Rectangle {
     callback edit-event(int);
     callback new-event();
 
+    public function reveal-agenda() {
+        if scroll.content-height > scroll.visible-height {
+            scroll.content-y = -max(
+                0px,
+                min(
+                    agenda.y - Theme.page-padding,
+                    scroll.content-height - scroll.visible-height
+                )
+            );
+        } else {
+            scroll.content-y = 0px;
+        }
+    }
+
+    changed selected-day => { root.reveal-agenda(); }
+
     background: Theme.background;
 
     VerticalBox {
         spacing: 0px;
         padding: 0px;
 
-    ScrollView {
+    scroll := ScrollView {
         vertical-stretch: 1;
 
         VerticalBox {
-            padding-left: Theme.page-gutter;
-            padding-right: Theme.page-gutter;
+            padding-left: Theme.page-gutter-compact;
+            padding-right: Theme.page-gutter-compact;
             padding-top: Theme.page-padding;
             padding-bottom: Theme.page-padding;
-            spacing: Theme.space-sm;
+            spacing: Theme.section-gap;
             alignment: start;
 
             if root.error-text != "" : ErrorBanner {
                 text: root.error-text;
             }
 
+            VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-sm;
+                alignment: start;
+                horizontal-stretch: 1;
+
             HorizontalBox {
+                padding: 0px;
                 height: Theme.touch-target;
                 spacing: Theme.space-sm;
 
@@ -95,6 +118,8 @@ export component CalendarScreen inherits Rectangle {
             }
 
             HorizontalBox {
+                padding: 0px;
+                spacing: 0px;
                 height: 18px;
                 Text {
                     text: "Mon";
@@ -184,6 +209,7 @@ export component CalendarScreen inherits Rectangle {
                             forward-focus: day-focus;
 
                             VerticalBox {
+                                padding: 0px;
                                 alignment: center;
                                 spacing: 1px;
 
@@ -210,8 +236,14 @@ export component CalendarScreen inherits Rectangle {
                             day-touch := TouchArea {
                                 accessible-role: button;
                                 accessible-label: cell-data.date;
-                                accessible-action-default => { root.select-day(cell-data.date); }
-                                clicked => { root.select-day(cell-data.date); }
+                                accessible-action-default => {
+                                    root.select-day(cell-data.date);
+                                    root.reveal-agenda();
+                                }
+                                clicked => {
+                                    root.select-day(cell-data.date);
+                                    root.reveal-agenda();
+                                }
                             }
 
                             day-focus := FocusScope {
@@ -230,16 +262,20 @@ export component CalendarScreen inherits Rectangle {
                 }
             }
 
-            Rectangle {
-                height: Theme.space-sm;
             }
+
+            agenda := VerticalBox {
+                padding: 0px;
+                spacing: Theme.space-sm;
+                alignment: start;
+                horizontal-stretch: 1;
 
             SectionTitle {
                 text: "Events on the " + root.selected-day-label;
             }
 
             if root.day-events.length == 0 : Rectangle {
-                height: 52px;
+                height: Theme.card-height;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -259,7 +295,7 @@ export component CalendarScreen inherits Rectangle {
             }
 
             for row in root.day-events : Rectangle {
-                height: 56px;
+                height: Theme.card-height;
                 background: Theme.surface;
                 border-width: event-focus.has-focus ? Theme.focus-ring-width : 1px;
                 border-color: event-focus.has-focus ? Theme.accent : Theme.border;
@@ -267,8 +303,8 @@ export component CalendarScreen inherits Rectangle {
                 forward-focus: event-focus;
 
                 VerticalBox {
-                    padding: Theme.space-sm;
-                    spacing: 2px;
+                    padding: Theme.space-md;
+                    spacing: Theme.space-xs;
                     alignment: center;
 
                     Text {
@@ -305,6 +341,7 @@ export component CalendarScreen inherits Rectangle {
                     }
                 }
             }
+            }
         }
     }
 
@@ -320,8 +357,8 @@ export component CalendarScreen inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding-left: Theme.page-gutter;
-            padding-right: Theme.page-gutter;
+            padding-left: Theme.page-gutter-compact;
+            padding-right: Theme.page-gutter-compact;
             padding-top: Theme.space-md;
             padding-bottom: Theme.space-md;
 

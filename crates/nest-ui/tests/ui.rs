@@ -1805,3 +1805,328 @@ fn relative_sync_time_refreshes_on_minute_tick() {
     ui.invoke_date_refresh("".into());
     assert_eq!(ui.get_last_sync_short().as_str(), "2 min ago");
 }
+
+fn rect_of(el: &ElementHandle) -> (f32, f32, f32, f32) {
+    let pos = el.absolute_position();
+    let size = el.size();
+    (pos.x, pos.y, pos.x + size.width, pos.y + size.height)
+}
+
+fn assert_gap(actual: f32, expected: f32, what: &str) {
+    assert!(
+        (actual - expected).abs() <= 1.0,
+        "{what}: gap is {actual}, expected {expected}"
+    );
+}
+
+#[test]
+fn white_space_overview_rhythm_and_gutters() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    ui.set_zone("UTC".into());
+    ui.set_today("2027-05-09".into());
+    ui.invoke_date_refresh("2027-05-10".into());
+
+    for (title, start, end) in [
+        ("Dentist", "2027-05-10 09:00", "2027-05-10 10:00"),
+        ("Dinner", "2027-05-10 18:00", "2027-05-10 19:00"),
+        ("Partner event", "2027-05-11 10:00", "2027-05-11 11:00"),
+    ] {
+        ui.invoke_new_event();
+        ui.set_editor_title(title.into());
+        ui.set_editor_start(start.into());
+        ui.set_editor_end(end.into());
+        ui.invoke_save_event();
+    }
+    ui.invoke_new_task();
+    ui.set_task_editor_title("Buy groceries".into());
+    ui.invoke_save_task();
+
+    let event_id = |title: &str| -> i32 {
+        for day in ui.get_overview_days().iter() {
+            for event in day.events.iter() {
+                if event.title.as_str() == title {
+                    return event.id;
+                }
+            }
+        }
+        panic!("overview event {title:?} not found");
+    };
+    let dentist = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {})", event_id("Dentist")),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("Dentist button");
+    let dinner = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Dinner, 18:00–19:00 (event {})", event_id("Dinner")),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("Dinner button");
+    let partner = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!(
+            "Partner event, 10:00–11:00 (event {})",
+            event_id("Partner event")
+        ),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("Partner event button");
+    let today_heading = ElementHandle::find_by_accessible_label(&ui, "Today · 10 May")
+        .next()
+        .expect("today heading");
+    let tomorrow_heading = ElementHandle::find_by_accessible_label(&ui, "Tomorrow · 11 May")
+        .next()
+        .expect("tomorrow heading");
+    let open_tasks = ElementHandle::find_by_accessible_label(&ui, "Open tasks")
+        .next()
+        .expect("open tasks heading");
+    let task_id = ui
+        .get_overview_tasks()
+        .iter()
+        .next()
+        .expect("overview task")
+        .id;
+    let task = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Edit Buy groceries (task {task_id})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("task row button");
+
+    let (dentist_x, dentist_y, dentist_right, dentist_bottom) = rect_of(&dentist);
+    assert_gap(dentist_x, 16.0, "overview page gutter");
+    assert_gap(
+        dentist_right - dentist_x,
+        420.0 - 32.0,
+        "overview content width",
+    );
+    assert_gap(
+        dentist_bottom - dentist_y,
+        64.0,
+        "overview event card height",
+    );
+
+    let (_, _, _, today_bottom) = rect_of(&today_heading);
+    let (_, dinner_y, _, dinner_bottom) = rect_of(&dinner);
+    let (_, tomorrow_y, _, tomorrow_bottom) = rect_of(&tomorrow_heading);
+    let (_, partner_y, _, partner_bottom) = rect_of(&partner);
+    let (_, tasks_y, _, tasks_bottom) = rect_of(&open_tasks);
+    let (_, task_y, _, task_bottom) = rect_of(&task);
+
+    assert_gap(dentist_y - today_bottom, 8.0, "heading to first card");
+    assert_gap(dinner_y - dentist_bottom, 8.0, "same-day card gap");
+    assert!(tomorrow_y >= today_bottom);
+    assert_gap(tomorrow_y - dinner_bottom, 24.0, "gap between day groups");
+    assert_gap(partner_y - tomorrow_bottom, 8.0, "tomorrow heading to card");
+    assert_gap(tasks_y - partner_bottom, 24.0, "gap before open tasks");
+    assert_gap(task_y - tasks_bottom, 8.0, "open tasks heading to row");
+    assert_gap(task_bottom - task_y, 72.0, "task row height");
+}
+
+#[test]
+fn white_space_tasks_gutters_and_section_gap() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 640.0));
+    for title in ["Buy milk", "Take out bins"] {
+        ui.invoke_new_task();
+        ui.set_task_editor_title(title.into());
+        ui.invoke_save_task();
+    }
+    let tasks_tab = ElementHandle::find_by_accessible_label(&ui, "Tasks")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("tasks tab");
+    tasks_tab.invoke_accessible_default_action();
+
+    let add = ElementHandle::find_by_accessible_label(&ui, "Add task")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("add task");
+    let rows: Vec<_> = ui
+        .get_task_rows()
+        .iter()
+        .map(|row| {
+            ElementHandle::find_by_accessible_label(
+                &ui,
+                &format!("Edit {} (task {})", row.title, row.id),
+            )
+            .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+            .expect("task row")
+        })
+        .collect();
+
+    let (add_x, _, add_right, add_bottom) = rect_of(&add);
+    let (row_x, row_y, row_right, row_bottom) = rect_of(&rows[0]);
+    let (_, second_y, _, _) = rect_of(&rows[1]);
+    assert_gap(add_x, 16.0, "tasks page gutter");
+    assert_gap(add_right - add_x, 420.0 - 32.0, "tasks content width");
+    assert_gap(row_x, 16.0, "task row gutter");
+    assert_gap(row_right - row_x, 420.0 - 32.0, "task row width");
+    assert_gap(row_bottom - row_y, 72.0, "task row height");
+    assert_gap(row_y - add_bottom, 24.0, "add button to list gap");
+    assert_gap(second_y - row_bottom, 8.0, "task row gap");
+}
+
+#[test]
+fn white_space_settings_actions_follow_all_groups() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+    let settings_tab = ElementHandle::find_by_accessible_label(&ui, "Settings")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("settings tab");
+    settings_tab.invoke_accessible_default_action();
+    ui.set_last_sync_text("Last synced just now".into());
+
+    let heading = ElementHandle::find_by_accessible_label(&ui, "Sync status")
+        .next()
+        .expect("sync status heading");
+    let sync_card = ElementHandle::find_by_accessible_label(&ui, "Last synced just now")
+        .next()
+        .expect("sync status card");
+    let save = ElementHandle::find_by_accessible_label(&ui, "Save")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("save button");
+    let (_, _, _, heading_bottom) = rect_of(&heading);
+    let (_, _, _, card_bottom) = rect_of(&sync_card);
+    let (save_x, save_y, save_right, _) = rect_of(&save);
+    assert!(
+        save_y >= card_bottom,
+        "Save ({save_y}) should follow Sync status ({card_bottom})"
+    );
+    assert_gap(save_x, 16.0, "settings page gutter");
+    assert_gap(save_right - save_x, 420.0 - 32.0, "settings content width");
+    assert_gap(save_y - card_bottom, 24.0, "sync group to actions gap");
+    assert!(heading_bottom <= card_bottom);
+
+    ui.set_error_text("Could not save".into());
+    let error = ElementHandle::find_by_accessible_label(&ui, "Could not save")
+        .next()
+        .expect("error banner text");
+    let (error_x, error_y, _, _) = rect_of(&error);
+    assert!(
+        error_y >= card_bottom + 24.0,
+        "error text ({error_y}) should sit in the action area after Sync status ({card_bottom})"
+    );
+    assert_gap(error_x, 16.0 + 12.0, "settings error banner inset");
+    let save = ElementHandle::find_by_accessible_label(&ui, "Save")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("save button after error");
+    assert!(rect_of(&save).1 > error_y);
+}
+
+#[test]
+fn white_space_editor_action_gap_and_gutter() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(420.0, 1400.0));
+
+    ui.invoke_new_event();
+    let details = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("event details button");
+    let cancel = ElementHandle::find_by_accessible_label(&ui, "Cancel")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("event cancel button");
+    let save = ElementHandle::find_by_accessible_label(&ui, "Save")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("event save button");
+    let (_, _, _, details_bottom) = rect_of(&details);
+    let (cancel_x, cancel_y, cancel_right, _) = rect_of(&cancel);
+    let (save_x, _, save_right, _) = rect_of(&save);
+    assert_gap(cancel_y - details_bottom, 24.0, "event action gap");
+    assert_gap(cancel_x, 16.0, "event editor gutter");
+    assert_gap(save_x - cancel_right, 8.0, "event action button gap");
+    assert_gap(save_right, 420.0 - 16.0, "event editor right edge");
+    ui.invoke_cancel_edit();
+
+    ui.invoke_new_task();
+    let details = ElementHandle::find_by_accessible_label(&ui, "More details")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("task details button");
+    let cancel = ElementHandle::find_by_accessible_label(&ui, "Cancel")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+        .expect("task cancel button");
+    let (_, _, _, details_bottom) = rect_of(&details);
+    let (cancel_x, cancel_y, _, _) = rect_of(&cancel);
+    assert_gap(cancel_y - details_bottom, 24.0, "task action gap");
+    assert_gap(cancel_x, 16.0, "task editor gutter");
+}
+
+#[test]
+fn white_space_error_banner_padding_and_gutter() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 640.0));
+    ui.set_error_text("Something went wrong".into());
+    let error = ElementHandle::find_by_accessible_label(&ui, "Something went wrong")
+        .next()
+        .expect("error banner text");
+    let (x, _, _, _) = rect_of(&error);
+    assert_gap(x, 16.0 + 12.0, "error banner text inset");
+}
+
+#[test]
+fn white_space_calendar_cards_and_agenda_visibility() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = nest_ui::build_window(dir.path().into()).unwrap();
+    ui.window().set_size(slint::LogicalSize::new(360.0, 480.0));
+    ui.set_zone("UTC".into());
+    ui.invoke_select_day("2027-05-10".into());
+    ui.invoke_new_event();
+    ui.set_editor_title("Dentist".into());
+    ui.set_editor_start("2027-05-10 09:00".into());
+    ui.set_editor_end("2027-05-10 10:00".into());
+    ui.invoke_save_event();
+    let event_id = ui.get_day_events().iter().next().expect("event").id;
+
+    let calendar_tab = ElementHandle::find_by_accessible_label(&ui, "Calendar")
+        .find(|el| el.accessible_role() == Some(AccessibleRole::Tab))
+        .expect("calendar tab");
+    calendar_tab.invoke_accessible_default_action();
+    let _ = ElementHandle::find_by_accessible_label(&ui, "Add event")
+        .next()
+        .expect("add event")
+        .size();
+    let event = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("calendar event row");
+    let (x, y, right, bottom) = rect_of(&event);
+    assert_gap(bottom - y, 64.0, "calendar event card height");
+    assert_gap(x, 12.0, "calendar compact gutter");
+    assert_gap(right - x, 360.0 - 24.0, "calendar content width");
+    assert!(
+        y >= 56.0 && bottom <= 352.5,
+        "selected-day event row {y}..{bottom} should be visible above the action bar"
+    );
+    let title = ElementHandle::find_by_accessible_label(&ui, "Dentist")
+        .next()
+        .expect("event title");
+    let (title_x, _, _, _) = rect_of(&title);
+    assert_gap(title_x, 12.0 + 12.0, "calendar event card padding");
+
+    ui.invoke_select_day("2027-05-11".into());
+    ui.invoke_select_day("2027-05-10".into());
+    let event = ElementHandle::find_by_accessible_label(
+        &ui,
+        &format!("Dentist, 09:00–10:00 (event {event_id})"),
+    )
+    .find(|el| el.accessible_role() == Some(AccessibleRole::Button))
+    .expect("calendar event row after reselect");
+    let (_, y, _, bottom) = rect_of(&event);
+    assert!(
+        y >= 56.0 && bottom <= 352.5,
+        "reselected event row {y}..{bottom} should be visible above the action bar"
+    );
+}

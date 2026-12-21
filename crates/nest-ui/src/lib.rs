@@ -127,6 +127,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
                     ui.set_view_month(format!("{year:04}-{month:02}").into());
                     ui.set_error_text("".into());
                     refresh_calendar(&ui, &state);
+                    ui.invoke_reveal_calendar_agenda();
                 }
                 None => ui.set_error_text("Invalid date; use YYYY-MM-DD".into()),
             }
@@ -526,6 +527,7 @@ pub fn build_window_with(store: Store) -> Result<MainWindow, Error> {
             }
             ui.set_error_text("".into());
             refresh_calendar(&ui, &state);
+            ui.invoke_reveal_calendar_agenda();
             refresh_overview(&ui, &state);
         }
     });

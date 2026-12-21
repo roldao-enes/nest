@@ -41,6 +41,7 @@ export component EventEditor inherits Rectangle {
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-xs;
                 alignment: start;
                 FieldLabel { text: "Title"; }
@@ -53,6 +54,7 @@ export component EventEditor inherits Rectangle {
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-xs;
                 alignment: start;
                 FieldLabel { text: "Start"; }
@@ -70,6 +72,7 @@ export component EventEditor inherits Rectangle {
             }
 
             VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-xs;
                 alignment: start;
                 FieldLabel { text: "End"; }
@@ -104,10 +107,12 @@ export component EventEditor inherits Rectangle {
             }
 
             if root.details-expanded : VerticalBox {
+                padding: 0px;
                 spacing: Theme.space-md;
                 alignment: start;
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Location"; }
@@ -120,6 +125,7 @@ export component EventEditor inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Notes"; }
@@ -132,6 +138,7 @@ export component EventEditor inherits Rectangle {
                 }
 
                 VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
                     FieldLabel { text: "Repeats"; }
@@ -144,6 +151,7 @@ export component EventEditor inherits Rectangle {
                 }
 
                 if root.editor-recurrence > 0 : VerticalBox {
+                    padding: 0px;
                     spacing: Theme.space-xs;
                     alignment: start;
 
@@ -162,36 +170,47 @@ export component EventEditor inherits Rectangle {
                 }
             }
 
-            if root.error-text != "" : ErrorBanner {
-                text: root.error-text;
-            }
-
-            if root.editor-id > 0 : DestructiveButton {
-                icon: Icons.delete;
-                text: "Delete";
-                accessible-label: "Delete event";
-                height: 48px;
+            VerticalBox {
+                padding-left: 0px;
+                padding-right: 0px;
+                padding-bottom: 0px;
+                padding-top: Theme.space-md;
+                spacing: Theme.space-md;
+                alignment: start;
                 horizontal-stretch: 1;
-                clicked => { root.delete-event(root.editor-id); }
-            }
 
-            HorizontalBox {
-                height: 48px;
-                spacing: Theme.space-sm;
-
-                Button {
-                    text: "Cancel";
-                    accessible-label: "Cancel";
-                    height: 48px;
-                    horizontal-stretch: 1;
-                    clicked => { root.cancel-edit(); }
+                if root.error-text != "" : ErrorBanner {
+                    text: root.error-text;
                 }
-                Button {
-                    text: "Save";
-                    primary: true;
+
+                if root.editor-id > 0 : DestructiveButton {
+                    icon: Icons.delete;
+                    text: "Delete";
+                    accessible-label: "Delete event";
                     height: 48px;
                     horizontal-stretch: 1;
-                    clicked => { root.save-event(); }
+                    clicked => { root.delete-event(root.editor-id); }
+                }
+
+                HorizontalBox {
+                    padding: 0px;
+                    height: 48px;
+                    spacing: Theme.space-sm;
+
+                    Button {
+                        text: "Cancel";
+                        accessible-label: "Cancel";
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.cancel-edit(); }
+                    }
+                    Button {
+                        text: "Save";
+                        primary: true;
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        clicked => { root.save-event(); }
+                    }
                 }
             }
         }
