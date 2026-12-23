@@ -111,6 +111,23 @@ In the phone app's settings, enter the Pi's address (`<pi-ip>:7878`) and the key
 by `nest-hub --new-key`. Sync once from each phone; the hub then holds the merged
 household and both phones converge on the next syncs.
 
+## Optional browser/PWA spike
+
+The hub can also serve the experimental browser client and its `/api/*` routes from one
+same-origin HTTP listener, without changing the TCP/Noise listener:
+
+```sh
+nest-hub --listen 0.0.0.0:7878 --data-dir /var/lib/nest-hub --key-file /etc/nest-hub.key \
+  --web-listen 127.0.0.1:8787 --web-root /path/to/web-spike
+```
+
+This is local-spike functionality, not a production web deployment or part of the
+current systemd unit. The browser needs HTTPS outside `localhost` for service workers;
+put a TLS reverse proxy or tunnel in front of the web listener and keep the pairing key
+private. See [`../web-spike/README.md`](../web-spike/README.md) for the local acceptance
+checklist, current results, and the later Pi configuration step. Pi and phone validation
+are not complete.
+
 ## Backup
 
 The whole household lives in one file: `household.json` in the data directory, i.e.
