@@ -1,5 +1,5 @@
 # Dependency policy, checked in CI (`cargo deny check licenses`).
-# This project is GPL-3.0-or-later (Slint's GPL option), so every dependency must be licensed
+# This project is GPL-3.0-or-later, so every dependency must be licensed
 # permissively or under a GPL-compatible licence. Anything else fails the build.
 [graph]
 all-features = true
