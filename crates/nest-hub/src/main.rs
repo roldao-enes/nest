@@ -34,6 +34,7 @@ fn run() -> Result<(), String> {
             listen,
             data_dir,
             key_file,
+            web: _,
         } => {
             let key = read_key_file(&key_file)?;
             let store = Store::open(&data_dir).map_err(|error| {

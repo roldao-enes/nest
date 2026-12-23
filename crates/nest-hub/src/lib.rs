@@ -13,8 +13,18 @@ use nest_core::{Household, Store};
 use nest_sync::{SyncError, serve_one};
 
 /// The command line help text, shown alongside argument errors.
-pub const USAGE: &str =
-    "usage: nest-hub --listen <addr> --data-dir <dir> --key-file <file>\n       nest-hub --new-key";
+pub const USAGE: &str = "usage: nest-hub --listen <addr> --data-dir <dir> --key-file <file>\n       \
+     nest-hub --listen <addr> --data-dir <dir> --key-file <file> --web-listen <addr> --web-root <dir>\n       \
+     nest-hub --new-key";
+
+/// Optional same-origin HTTP serving configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebConfig {
+    /// The address the HTTP server binds to.
+    pub listen: String,
+    /// The directory whose files are served at `/`.
+    pub root: PathBuf,
+}
 
 /// What the command line asked the hub to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +36,7 @@ pub enum Command {
         listen: String,
         data_dir: PathBuf,
         key_file: PathBuf,
+        web: Option<WebConfig>,
     },
 }
 
@@ -50,12 +61,16 @@ where
     let mut listen = None;
     let mut data_dir = None;
     let mut key_file = None;
+    let mut web_listen = None;
+    let mut web_root = None;
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         let slot = match flag.as_str() {
             "--listen" => &mut listen,
             "--data-dir" => &mut data_dir,
             "--key-file" => &mut key_file,
+            "--web-listen" => &mut web_listen,
+            "--web-root" => &mut web_root,
             other => return Err(format!("unknown argument {other:?}\n{USAGE}")),
         };
         let value = args
@@ -69,10 +84,24 @@ where
     let listen = listen.ok_or_else(|| format!("missing --listen\n{USAGE}"))?;
     let data_dir = data_dir.ok_or_else(|| format!("missing --data-dir\n{USAGE}"))?;
     let key_file = key_file.ok_or_else(|| format!("missing --key-file\n{USAGE}"))?;
+    let web = match (web_listen, web_root) {
+        (None, None) => None,
+        (Some(listen), Some(root)) => Some(WebConfig {
+            listen,
+            root: PathBuf::from(root),
+        }),
+        (Some(_), None) => {
+            return Err(format!("--web-listen requires --web-root\n{USAGE}"));
+        }
+        (None, Some(_)) => {
+            return Err(format!("--web-root requires --web-listen\n{USAGE}"));
+        }
+    };
     Ok(Command::Serve {
         listen,
         data_dir: PathBuf::from(data_dir),
         key_file: PathBuf::from(key_file),
+        web,
     })
 }
 
@@ -248,8 +277,68 @@ mod tests {
                 listen: "0.0.0.0:7878".into(),
                 data_dir: PathBuf::from("/var/lib/nest-hub"),
                 key_file: PathBuf::from("/etc/nest-hub.key"),
+                web: None,
             }
         );
+    }
+
+    #[test]
+    fn parse_args_parses_web_serving_flags() {
+        let cmd = parse_args([
+            "--listen".into(),
+            "0.0.0.0:7878".into(),
+            "--data-dir".into(),
+            "/var/lib/nest-hub".into(),
+            "--key-file".into(),
+            "/etc/nest-hub.key".into(),
+            "--web-listen".into(),
+            "127.0.0.1:8787".into(),
+            "--web-root".into(),
+            "web-spike".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            cmd,
+            Command::Serve {
+                listen: "0.0.0.0:7878".into(),
+                data_dir: PathBuf::from("/var/lib/nest-hub"),
+                key_file: PathBuf::from("/etc/nest-hub.key"),
+                web: Some(WebConfig {
+                    listen: "127.0.0.1:8787".into(),
+                    root: PathBuf::from("web-spike"),
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_args_requires_both_web_flags_and_rejects_duplicates() {
+        let base = [
+            "--listen".into(),
+            "0.0.0.0:7878".into(),
+            "--data-dir".into(),
+            "/d".into(),
+            "--key-file".into(),
+            "/k".into(),
+        ];
+        let mut missing_root = base.to_vec();
+        missing_root.extend(["--web-listen".into(), "127.0.0.1:8787".into()]);
+        assert!(parse_args(missing_root).is_err());
+
+        let mut missing_listen = base.to_vec();
+        missing_listen.extend(["--web-root".into(), "web-spike".into()]);
+        assert!(parse_args(missing_listen).is_err());
+
+        let mut duplicate = base.to_vec();
+        duplicate.extend([
+            "--web-listen".into(),
+            "127.0.0.1:8787".into(),
+            "--web-listen".into(),
+            "127.0.0.1:8788".into(),
+            "--web-root".into(),
+            "web-spike".into(),
+        ]);
+        assert!(parse_args(duplicate).is_err());
     }
 
     #[test]
