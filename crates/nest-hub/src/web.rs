@@ -97,7 +97,8 @@ fn content_type(path: &str) -> &'static str {
         Some("html") => "text/html; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
-        Some("json") | Some("webmanifest") => "application/json; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("webmanifest") => "application/manifest+json; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
@@ -280,6 +281,14 @@ pub fn serve_web(server: Server, key: [u8; 32], store: Store, assets: WebAssets)
     }
 }
 
+/// Shared state for the combined web/native serving loop.
+struct SyncContext<'a> {
+    key: &'a [u8; 32],
+    store: &'a Store,
+    assets: &'a WebAssets,
+    timeout: Duration,
+}
+
 /// Serve web/HTTP and native Noise sync requests sequentially from one thread, sharing
 /// one `Store` (the store is not `Send`, so both listeners must live on this thread).
 pub fn serve_web_and_sync(
@@ -290,15 +299,18 @@ pub fn serve_web_and_sync(
     assets: WebAssets,
     timeout: Duration,
 ) -> Result<(), String> {
+    let context = SyncContext {
+        key: &key,
+        store: &store,
+        assets: &assets,
+        timeout,
+    };
     serve_combined_until(
         &server,
         &tcp_listener,
         &AtomicBool::new(false),
-        &key,
-        &store,
-        &assets,
-        timeout,
-        || crate::unix_now_ms(),
+        &context,
+        crate::unix_now_ms,
     )
 }
 
@@ -306,10 +318,7 @@ fn serve_combined_until(
     server: &Server,
     tcp_listener: &TcpListener,
     stop: &AtomicBool,
-    key: &[u8; 32],
-    store: &Store,
-    assets: &WebAssets,
-    timeout: Duration,
+    context: &SyncContext<'_>,
     now: impl Fn() -> u64,
 ) -> Result<(), String> {
     tcp_listener
@@ -317,7 +326,9 @@ fn serve_combined_until(
         .map_err(|error| format!("cannot poll the sync listener: {error}"))?;
     while !stop.load(Ordering::Relaxed) {
         match server.recv_timeout(Duration::from_millis(10)) {
-            Ok(Some(request)) => handle_request(request, key, store, assets, now()),
+            Ok(Some(request)) => {
+                handle_request(request, context.key, context.store, context.assets, now())
+            }
             Ok(None) => {}
             Err(error) => {
                 eprintln!("nest-hub: web listener error: {error}");
@@ -330,8 +341,11 @@ fn serve_combined_until(
                     eprintln!("nest-hub: cannot configure sync connection: {error}");
                     continue;
                 }
-                let mut handle = |client: Household| crate::handle_household(store, client, now());
-                if let Err(error) = serve_connected(stream, key, timeout, &mut handle) {
+                let mut handle =
+                    |client: Household| crate::handle_household(context.store, client, now());
+                if let Err(error) =
+                    serve_connected(stream, context.key, context.timeout, &mut handle)
+                {
                     eprintln!("nest-hub: dropped connection: {error}");
                 }
             }
@@ -725,17 +739,13 @@ mod tests {
             serde_json::from_str::<Household>(&response.body).unwrap()
         });
 
-        serve_combined_until(
-            &web_server,
-            &tcp_listener,
-            &stop,
-            &KEY,
-            &store,
-            &assets,
-            Duration::from_secs(2),
-            || NOW,
-        )
-        .unwrap();
+        let context = SyncContext {
+            key: &KEY,
+            store: &store,
+            assets: &assets,
+            timeout: Duration::from_secs(2),
+        };
+        serve_combined_until(&web_server, &tcp_listener, &stop, &context, || NOW).unwrap();
         let merged = client_handle.join().unwrap();
         assert_eq!(merged.live_tasks()[0].1.title, "native task");
         let saved = store.load_household().unwrap();
