@@ -5,6 +5,8 @@
 //! clock skew, merges the client's household into its own, saves it, and replies with the
 //! merged household.
 
+pub mod web;
+
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

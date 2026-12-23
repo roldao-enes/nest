@@ -211,6 +211,18 @@ pub fn serve_one(
     handle: &mut dyn FnMut(Household) -> Result<Household, String>,
 ) -> Result<(), SyncError> {
     let (stream, _) = listener.accept().map_err(map_io)?;
+    serve_connected(stream, key, timeout, handle)
+}
+
+/// Hub side for one already-accepted connection: the same handshake and exchange as
+/// [`serve_one`], with the timeout starting now. Used by the combined HTTP/TCP hub loop
+/// so it can poll both listeners on one thread.
+pub fn serve_connected(
+    stream: TcpStream,
+    key: &[u8; 32],
+    timeout: Duration,
+    handle: &mut dyn FnMut(Household) -> Result<Household, String>,
+) -> Result<(), SyncError> {
     let deadline = Instant::now() + timeout;
 
     let mut responder = noise_builder(key)?.build_responder().map_err(map_snow)?;
