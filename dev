@@ -9,11 +9,15 @@ case "$cmd" in
   doctor)   exec scripts/doctor.sh ;;
   hub)      exec cargo run -p "$APP_HUB_CRATE" -- "$@" ;;
   check)    scripts/ci/check-spdx.sh
+            scripts/check-docs.sh
+            scripts/check-pwa.sh
             cargo fmt --all --check
             cargo clippy --workspace --all-targets --locked -- -D warnings
             cargo test --workspace --locked
             command -v cargo-deny >/dev/null && cargo deny check licenses || echo "(cargo-deny not installed: skipped licence check)" ;;
   fix)      cargo fmt --all && cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged ;;
+  package)  exec scripts/package-pi.sh "$@" ;;
+  smoke)    exec scripts/smoke-pi.sh ;;
   version)  echo "current: $APP_VERSION"
             next="$(scripts/release/next-version.sh)"
             echo "next:    ${next:-none (no fix/feat/breaking commits since the last release)}" ;;
@@ -23,8 +27,10 @@ $APP_DISPLAY_NAME ($APP_VERSION)
 
   ./dev doctor                                     check which platforms this machine can build
   ./dev hub [args...]                              run the local HTTP hub
-  ./dev check                                      fmt + clippy + tests + branding + licences (what CI runs)
+  ./dev check                                      fmt + clippy + tests + PWA/docs/licence checks
   ./dev fix                                        auto-format and apply clippy fixes
+  ./dev package                                    stage a Pi hub/PWA release in dist/
+  ./dev smoke                                      run the local hub/PWA package smoke test
   ./dev version                                    current and next release version
   ./dev hooks                                      enable the Conventional Commits hook
 

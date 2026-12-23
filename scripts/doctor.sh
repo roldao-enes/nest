@@ -10,9 +10,10 @@ target() { rustup target list --installed 2>/dev/null | grep -q "^$1$"; }
 echo "Nest PWA hub ($(uname -s))"
 have cargo && ok "cargo $(cargo --version | cut -d' ' -f2)" || no cargo "install Rust: https://rustup.rs"
 have cargo-deny && ok cargo-deny || no cargo-deny "cargo install cargo-deny   (optional: licence check)"
+target aarch64-unknown-linux-gnu && ok "aarch64 target" \
+  || no "aarch64 target" "rustup target add aarch64-unknown-linux-gnu (Pi release builds)"
 case "$(uname -s)" in
-  Linux)  have dpkg-deb && ok dpkg-deb || no dpkg-deb "Debian/Ubuntu only; or use ./dev linux"
-          pkg-config --exists openssl 2>/dev/null && ok "build libraries" || no "build libraries" "install the Rust build prerequisites" ;;
+  Linux)  pkg-config --exists openssl 2>/dev/null && ok "build libraries" || no "build libraries" "install the Rust build prerequisites" ;;
 esac
 have curl && ok curl || no curl "install curl for local API checks"
 have firefox && ok firefox || no firefox "optional: install Firefox for browser acceptance checks"

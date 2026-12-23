@@ -1,0 +1,22 @@
+name: PWA hub
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu
+      - run: ./dev check
+      - run: ./dev smoke
+      - run: TARGET=aarch64-unknown-linux-gnu ./dev package
