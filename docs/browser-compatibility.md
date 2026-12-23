@@ -14,7 +14,8 @@ Record browser name/version, Pi OS version, proxy, and date for each run:
 | Chromium | | | | | | Not run |
 | Firefox | | | | | | Not run |
 
-Run the checklist in `web/README.md`: first load and service-worker control,
+Run `scripts/check-pwa.sh` and `scripts/browser-smoke.sh`, then run the
+checklist in `web/README.md`: first load and service-worker control,
 offline reload, IndexedDB persistence, failed/wrong-key sync, reconnect,
 conflict merge, and a record ID above `2^53`.
 

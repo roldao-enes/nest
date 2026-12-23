@@ -17,6 +17,11 @@ files=(
   web/README.md
 )
 
+grep -q '^# Historical: PWA spike handover$' docs/pwa-spike-handover.md || {
+  echo "documentation check failed: spike handover is not marked historical" >&2
+  exit 1
+}
+
 for pattern in \
   'web-spike' \
   'nest-sync' \

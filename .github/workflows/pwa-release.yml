@@ -3,6 +3,7 @@ name: PWA hub release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,7 +17,8 @@ jobs:
         with:
           targets: aarch64-unknown-linux-gnu
       - run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu
+      - run: echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
       - run: TARGET=aarch64-unknown-linux-gnu ./dev package
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/pi/*.tar.gz
+          files: dist/pi/*

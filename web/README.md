@@ -31,6 +31,11 @@ the hub's HTTP port directly to the public internet.
 
 ## Browser acceptance checklist
 
+Run `scripts/check-pwa.sh` for the static contract and
+`scripts/browser-smoke.sh` for a real Firefox/Chromium shell load when the
+browser is installed. The smoke check is intentionally small; the following
+manual sequence covers offline and merge behavior:
+
 1. Load `/` online and confirm the page is controlled by the `nest-pwa-v2`
    service worker.
 2. Save the pairing key and create a task or event. Reload and confirm it is

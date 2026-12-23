@@ -62,9 +62,19 @@ function openDb() {
           request.result.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onblocked = () =>
+        reject(
+          new Error(
+            "Local data upgrade is blocked by another Nest tab. Close other Nest tabs and reload.",
+          ),
+        );
       request.onerror = () =>
         reject(request.error ?? new Error("cannot open IndexedDB"));
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
     });
   }
   return dbPromise;
@@ -95,7 +105,7 @@ async function writeState(nextState) {
 }
 
 function normalizeState(loaded) {
-  if (!loaded || typeof loaded !== "object") {
+  if (loaded === null || loaded === undefined) {
     return {
       household: emptyHousehold(),
       pairingKey: "",
@@ -104,10 +114,21 @@ function normalizeState(loaded) {
       schemaVersion: STATE_VERSION,
     };
   }
+  if (typeof loaded !== "object" || Array.isArray(loaded)) {
+    throw new Error("Local Nest data is corrupt; it was not replaced.");
+  }
+  if (
+    loaded.schemaVersion !== undefined &&
+    (!Number.isInteger(loaded.schemaVersion) ||
+      loaded.schemaVersion > STATE_VERSION)
+  ) {
+    throw new Error("This Nest browser data was created by a newer PWA.");
+  }
+  if (!loaded.household || !isHousehold(loaded.household)) {
+    throw new Error("Local Nest household data is corrupt; it was not replaced.");
+  }
   const household =
-    loaded.household && isHousehold(loaded.household)
-      ? loaded.household
-      : emptyHousehold();
+    loaded.household;
   const device =
     typeof loaded.device === "string" && /^\d+$/.test(loaded.device)
       ? loaded.device
@@ -379,6 +400,7 @@ async function handleSettingsSubmit(event) {
     setStatus("Pairing key must be 64 hex characters.", "error");
     return;
   }
+  const previousKey = state.pairingKey;
   state.pairingKey = key;
   try {
     await writeState(state);
@@ -387,6 +409,8 @@ async function handleSettingsSubmit(event) {
       "neutral",
     );
   } catch (error) {
+    state.pairingKey = previousKey;
+    els.keyInput.value = previousKey;
     setStatus(`Could not save pairing key: ${error.message}`, "error");
   }
 }
@@ -399,6 +423,7 @@ async function syncNow() {
   }
   syncing = true;
   setBusy(true);
+  const before = structuredClone(state);
   try {
     setStatus("Saving local state before sync…");
     await writeState(state);
@@ -423,18 +448,17 @@ async function syncNow() {
       throw new Error(`Hub rejected sync: ${detail}`);
     }
     const merged = parseHouseholdJson(await response.text());
-    const previous = state.household;
     state.household = merged;
     state.lastSync = Date.now();
     try {
       await writeState(state);
     } catch (error) {
-      state.household = previous;
       throw error;
     }
     render();
     setStatus(`Synced at ${new Date(state.lastSync).toLocaleTimeString()}.`, "ok");
   } catch (error) {
+    state = before;
     setStatus(
       `Sync failed; local data is unchanged. ${error.message}`,
       "error",

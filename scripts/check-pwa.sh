@@ -20,6 +20,9 @@ grep -q 'nest-pwa-v2' web/sw.js || fail "versioned shell cache missing"
 grep -q 'url.pathname.startsWith("/api/")' web/sw.js || fail "API cache bypass missing"
 grep -q 'const DB_VERSION = 2' web/app.js || fail "IndexedDB schema version missing"
 grep -q 'const DB_NAME = "nest-pwa-spike"' web/app.js || fail "migration database name changed"
+grep -q 'request.onblocked' web/app.js || fail "blocked IndexedDB upgrade handling missing"
+grep -q 'db.onversionchange' web/app.js || fail "IndexedDB version-change handling missing"
+grep -q 'schemaVersion !== undefined' web/app.js || fail "state migration validation missing"
 grep -q 'BigInt' web/model.js || fail "lossless record-id handling missing"
 
 python3 - <<'PY'

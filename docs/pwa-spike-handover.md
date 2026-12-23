@@ -1,4 +1,8 @@
-# PWA spike handover
+# Historical: PWA spike handover
+
+> Superseded by `docs/superpowers/specs/2026-12-23-pwa-only-design.md` and
+> `docs/superpowers/plans/2026-12-23-pwa-only.md`. This document records the
+> pre-PWA-only spike and is not an active deployment guide.
 
 **Status:** local spike complete and validated; **not deployment-ready**.
 **Branch:** `feat/local-pwa-serving` (not merged or pushed).

@@ -19,4 +19,4 @@ Nest is a PWA-only household application. Everything routine goes through
 - Browser edits are saved to IndexedDB before sync attempts; keep `/api/*` same-origin and uncached.
 
 ## Releasing
-Merge a `feat:`/`fix:` commit to `main`. CI tags, builds macOS/Linux/Windows packages and publishes a GitHub Release. Every merge also publishes a `-build.N` pre-release. Details: `docs/releasing.md`, `docs/packaging.md`.
+Merge a `feat:`/`fix:` commit to `main`. CI builds the Pi hub/PWA release artifact and publishes a GitHub Release. Details: `docs/releasing.md`, `docs/packaging.md`.

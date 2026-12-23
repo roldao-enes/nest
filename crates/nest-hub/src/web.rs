@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Temporary same-origin HTTP adapter used by the local PWA spike.
+//! Same-origin HTTP server used by the Nest PWA.
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read};
-use std::net::IpAddr;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::Instant;
 
 use nest_core::{Household, Store};
-use tiny_http::{Header, Request, Response, Server, StatusCode};
-
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Largest `/api/sync` body accepted by the browser adapter.
 pub const MAX_WEB_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_AUTH_FAILURES: u32 = 5;
 const AUTH_FAILURE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_TRACKED_CLIENTS: usize = 256;
 
 /// Static files served by the hub, constrained to the canonical web root.
 #[derive(Debug, Clone)]
@@ -110,54 +111,213 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-fn header(name: &'static str, value: &'static str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static response header is ASCII")
-}
-
-fn add_security_headers(response: Response<Cursor<Vec<u8>>>) -> Response<Cursor<Vec<u8>>> {
-    response
-        .with_header(header(
-            "Content-Security-Policy",
-            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-        ))
-        .with_header(header("Referrer-Policy", "no-referrer"))
-        .with_header(header("X-Frame-Options", "DENY"))
-        .with_header(header(
-            "Permissions-Policy",
-            "camera=(), geolocation=(), microphone=()",
-        ))
-}
-
 fn respond(
-    request: Request,
+    mut stream: TcpStream,
     status: u16,
-    content_type: &'static str,
-    cache_control: &'static str,
-    body: Vec<u8>,
+    content_type: &str,
+    cache_control: &str,
+    body: &[u8],
 ) {
-    let response = add_security_headers(
-        Response::from_data(body)
-            .with_status_code(StatusCode(status))
-            .with_header(header("Content-Type", content_type))
-            .with_header(header("Cache-Control", cache_control))
-            .with_header(header("X-Content-Type-Options", "nosniff")),
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        413 => "Payload Too Large",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        _ => "Error",
+    };
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nCache-Control: {cache_control}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nPermissions-Policy: camera=(), geolocation=(), microphone=()\r\n\r\n",
+        body.len()
     );
-    if let Err(error) = request.respond(response) {
+    if let Err(error) = stream.write_all(
+        head.as_bytes()
+            .iter()
+            .chain(body)
+            .copied()
+            .collect::<Vec<_>>()
+            .as_slice(),
+    ) {
         eprintln!("nest-hub: cannot send web response: {error}");
     }
 }
 
-fn respond_error(request: Request, status: u16, message: &str) {
+fn respond_error(stream: TcpStream, status: u16, message: &str) {
     let body = serde_json::json!({ "error": message })
         .to_string()
         .into_bytes();
     respond(
-        request,
+        stream,
         status,
         "application/json; charset=utf-8",
         "no-store",
-        body,
+        &body,
     );
+}
+
+#[derive(Debug)]
+struct HttpRequest {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    remote_addr: SocketAddr,
+}
+
+#[derive(Debug)]
+struct ParseError {
+    status: u16,
+    message: &'static str,
+}
+
+fn parse_request(
+    mut stream: TcpStream,
+    remote_addr: SocketAddr,
+) -> Result<HttpRequest, ParseError> {
+    stream
+        .set_read_timeout(Some(HTTP_TIMEOUT))
+        .map_err(|_| ParseError {
+            status: 408,
+            message: "request timeout",
+        })?;
+    stream
+        .set_write_timeout(Some(HTTP_TIMEOUT))
+        .map_err(|_| ParseError {
+            status: 408,
+            message: "request timeout",
+        })?;
+    let mut buffer = Vec::new();
+    let header_end = loop {
+        let mut chunk = [0u8; 1024];
+        let read = stream.read(&mut chunk).map_err(|error| ParseError {
+            status: if error.kind() == io::ErrorKind::TimedOut {
+                408
+            } else {
+                400
+            },
+            message: "cannot read request",
+        })?;
+        if read == 0 {
+            return Err(ParseError {
+                status: 400,
+                message: "incomplete request",
+            });
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if buffer.len() > MAX_HEADER_BYTES {
+            return Err(ParseError {
+                status: 413,
+                message: "request headers are too large",
+            });
+        }
+        if let Some(position) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position + 4;
+        }
+    };
+    let header_text = std::str::from_utf8(&buffer[..header_end]).map_err(|_| ParseError {
+        status: 400,
+        message: "request headers are not valid UTF-8",
+    })?;
+    let mut lines = header_text.split("\r\n");
+    let request_line = lines.next().ok_or(ParseError {
+        status: 400,
+        message: "missing request line",
+    })?;
+    let mut request_parts = request_line.split_whitespace();
+    let method = request_parts.next().ok_or(ParseError {
+        status: 400,
+        message: "missing request method",
+    })?;
+    let path = request_parts.next().ok_or(ParseError {
+        status: 400,
+        message: "missing request path",
+    })?;
+    if request_parts.next() != Some("HTTP/1.1") || request_parts.next().is_some() {
+        return Err(ParseError {
+            status: 400,
+            message: "unsupported HTTP request",
+        });
+    }
+    let mut headers = Vec::new();
+    let mut content_length = 0usize;
+    let mut chunked = false;
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once(':').ok_or(ParseError {
+            status: 400,
+            message: "malformed request header",
+        })?;
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err(ParseError {
+                status: 400,
+                message: "malformed request header",
+            });
+        }
+        let value = value.trim_start().to_string();
+        if name.eq_ignore_ascii_case("Content-Length") {
+            content_length = value.parse().map_err(|_| ParseError {
+                status: 400,
+                message: "invalid content length",
+            })?;
+        } else if name.eq_ignore_ascii_case("Transfer-Encoding")
+            && value.eq_ignore_ascii_case("chunked")
+        {
+            chunked = true;
+        }
+        headers.push((name.to_string(), value));
+    }
+    if chunked {
+        return Err(ParseError {
+            status: 400,
+            message: "chunked requests are not supported",
+        });
+    }
+    if content_length > MAX_WEB_BODY_BYTES {
+        return Err(ParseError {
+            status: 413,
+            message: "request body is too large",
+        });
+    }
+    let mut body = buffer[header_end..].to_vec();
+    if body.len() > content_length {
+        body.truncate(content_length);
+    }
+    while body.len() < content_length {
+        let mut chunk = vec![0u8; (content_length - body.len()).min(8192)];
+        let read = stream.read(&mut chunk).map_err(|error| ParseError {
+            status: if error.kind() == io::ErrorKind::TimedOut {
+                408
+            } else {
+                400
+            },
+            message: "cannot read request body",
+        })?;
+        if read == 0 {
+            return Err(ParseError {
+                status: 400,
+                message: "incomplete request body",
+            });
+        }
+        body.extend_from_slice(&chunk[..read]);
+    }
+    Ok(HttpRequest {
+        method: method.to_ascii_uppercase(),
+        path: path.to_string(),
+        headers,
+        body,
+        remote_addr,
+    })
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -171,20 +331,23 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     difference == 0
 }
 
-fn is_authorized(headers: &[Header], key: &[u8; 32]) -> bool {
+fn is_authorized(headers: &[(String, String)], key: &[u8; 32]) -> bool {
     let mut authorization = headers
         .iter()
-        .filter(|header| header.field.equiv("Authorization"));
+        .filter(|(name, _)| name.eq_ignore_ascii_case("Authorization"));
     let Some(header) = authorization.next() else {
         return false;
     };
     if authorization.next().is_some() {
         return false;
     }
-    let Some((scheme, token)) = header.value.as_str().split_once(' ') else {
+    let Some((scheme, token)) = header.1.split_once(' ') else {
         return false;
     };
-    if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(' ') {
+    if !scheme.eq_ignore_ascii_case("bearer")
+        || token.len() != 64
+        || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
         return false;
     }
     crate::decode_key(token).is_ok_and(|provided| constant_time_eq(&provided, key))
@@ -196,28 +359,42 @@ struct FailureLimiter {
 }
 
 impl FailureLimiter {
-    fn entry(&mut self, address: Option<IpAddr>) -> Option<&mut (u32, Instant)> {
-        let address = address?;
-        Some(self.failures.entry(address).or_insert((0, Instant::now())))
+    fn prune(&mut self, now: Instant) {
+        self.failures
+            .retain(|_, (_, started)| now.duration_since(*started) < AUTH_FAILURE_WINDOW);
+        if self.failures.len() >= MAX_TRACKED_CLIENTS
+            && let Some(oldest) = self
+                .failures
+                .iter()
+                .min_by_key(|(_, (_, started))| *started)
+                .map(|(address, _)| *address)
+        {
+            self.failures.remove(&oldest);
+        }
     }
 
-    fn allowed(&mut self, address: Option<IpAddr>) -> bool {
+    fn entry(&mut self, address: Option<IpAddr>, now: Instant) -> Option<&mut (u32, Instant)> {
+        let address = address?;
+        self.prune(now);
+        Some(self.failures.entry(address).or_insert((0, now)))
+    }
+
+    fn blocked(&mut self, address: Option<IpAddr>) -> bool {
         let Some(address) = address else {
-            return true;
+            return false;
         };
         let now = Instant::now();
+        self.prune(now);
         let entry = self.failures.entry(address).or_insert((0, now));
         if now.duration_since(entry.1) >= AUTH_FAILURE_WINDOW {
             *entry = (0, now);
         }
-        if entry.0 >= MAX_AUTH_FAILURES {
-            return false;
-        }
-        true
+        entry.0 >= MAX_AUTH_FAILURES
     }
 
     fn record_failure(&mut self, address: Option<IpAddr>) {
-        let Some(entry) = self.entry(address) else {
+        let now = Instant::now();
+        let Some(entry) = self.entry(address, now) else {
             return;
         };
         entry.0 += 1;
@@ -225,75 +402,56 @@ impl FailureLimiter {
 }
 
 fn handle_request(
-    mut request: Request,
+    request: HttpRequest,
+    stream: TcpStream,
     key: &[u8; 32],
     store: &Store,
     assets: &WebAssets,
     now_ms: u64,
     limiter: &mut FailureLimiter,
 ) {
-    let method = request.method().as_str().to_ascii_uppercase();
-    let path = request.url().split('?').next().unwrap_or("").to_string();
+    let method = request.method;
+    let path = request.path.split('?').next().unwrap_or("").to_string();
 
     match path.as_str() {
         "/api/health" => {
             if method != "GET" {
-                respond_error(request, 405, "method not allowed");
+                respond_error(stream, 405, "method not allowed");
                 return;
             }
             respond(
-                request,
+                stream,
                 200,
                 "application/json; charset=utf-8",
                 "no-store",
-                br#"{"status":"ok"}"#.to_vec(),
+                br#"{"status":"ok"}"#,
             );
         }
         "/api/sync" => {
             if method != "POST" {
-                respond_error(request, 405, "method not allowed");
+                respond_error(stream, 405, "method not allowed");
                 return;
             }
-            let client_address = request.remote_addr().map(|address| address.ip());
-            if !limiter.allowed(client_address) {
-                respond_error(request, 429, "too many authentication failures");
-                return;
-            }
-            if !is_authorized(request.headers(), key) {
+            let client_address = Some(request.remote_addr.ip());
+            if !is_authorized(&request.headers, key) {
+                if limiter.blocked(client_address) {
+                    respond_error(stream, 429, "too many authentication failures");
+                    return;
+                }
                 limiter.record_failure(client_address);
-                respond_error(request, 401, "unauthorized");
+                respond_error(stream, 401, "unauthorized");
                 return;
             }
-            if request
-                .body_length()
-                .is_some_and(|length| length > MAX_WEB_BODY_BYTES)
-            {
-                respond_error(request, 413, "request body is too large");
-                return;
-            }
-            let mut body = Vec::new();
-            let read = request
-                .as_reader()
-                .take((MAX_WEB_BODY_BYTES + 1) as u64)
-                .read_to_end(&mut body);
-            if let Err(error) = read {
-                respond_error(request, 400, &format!("cannot read request body: {error}"));
-                return;
-            }
-            if body.len() > MAX_WEB_BODY_BYTES {
-                respond_error(request, 413, "request body is too large");
-                return;
-            }
-            let client: Household = match serde_json::from_slice(&body) {
+            let client: Household = match serde_json::from_slice(&request.body) {
                 Ok(household) => household,
                 Err(_) => {
-                    respond_error(request, 400, "malformed household JSON");
+                    respond_error(stream, 400, "malformed household JSON");
                     return;
                 }
             };
             if let Err(error) = client.check_skew(now_ms) {
                 respond_error(
-                    request,
+                    stream,
                     400,
                     &format!("client clock is too far ahead: {error}"),
                 );
@@ -302,87 +460,117 @@ fn handle_request(
             match crate::handle_household(store, client, now_ms) {
                 Ok(merged) => match serde_json::to_vec(&merged) {
                     Ok(body) => respond(
-                        request,
+                        stream,
                         200,
                         "application/json; charset=utf-8",
                         "no-store",
-                        body,
+                        &body,
                     ),
                     Err(error) => {
                         eprintln!("nest-hub: cannot serialize merged household: {error}");
-                        respond_error(request, 500, "cannot encode household");
+                        respond_error(stream, 500, "cannot encode household");
                     }
                 },
                 Err(error) => {
                     eprintln!("nest-hub: web sync failed: {error}");
-                    respond_error(request, 500, "cannot update household");
+                    respond_error(stream, 500, "cannot update household");
                 }
             }
         }
-        _ if path.starts_with("/api/") => respond_error(request, 404, "not found"),
+        _ if path.starts_with("/api/") => respond_error(stream, 404, "not found"),
         _ => {
             if method != "GET" {
-                respond_error(request, 405, "method not allowed");
+                respond_error(stream, 405, "method not allowed");
                 return;
             }
             let Some((file, content_type)) = assets.locate(&path) else {
-                respond_error(request, 404, "not found");
+                respond_error(stream, 404, "not found");
                 return;
             };
             match fs::read(file) {
-                Ok(body) => respond(request, 200, content_type, "no-cache", body),
+                Ok(body) => respond(stream, 200, content_type, "no-cache", &body),
                 Err(error) => {
                     eprintln!("nest-hub: cannot read web asset {}: {error}", path);
-                    respond_error(request, 500, "cannot read asset");
+                    respond_error(stream, 500, "cannot read asset");
                 }
             }
         }
     }
 }
 
-/// Serve the PWA and browser API from one `tiny_http` server forever.
+fn handle_connection(
+    stream: TcpStream,
+    key: &[u8; 32],
+    store: &Store,
+    assets: &WebAssets,
+    now_ms: u64,
+    limiter: &mut FailureLimiter,
+) {
+    let remote_addr = match stream.peer_addr() {
+        Ok(address) => address,
+        Err(_) => {
+            respond_error(stream, 400, "cannot identify client");
+            return;
+        }
+    };
+    let response_stream = match stream.try_clone() {
+        Ok(stream) => stream,
+        Err(_) => return,
+    };
+    match parse_request(stream, remote_addr) {
+        Ok(request) => handle_request(
+            request,
+            response_stream,
+            key,
+            store,
+            assets,
+            now_ms,
+            limiter,
+        ),
+        Err(error) => respond_error(response_stream, error.status, error.message),
+    }
+}
+
+/// Serve the PWA and browser API from one bounded, single-threaded HTTP listener.
 pub fn serve_web(
-    server: Server,
+    listener: TcpListener,
     key: [u8; 32],
     store: Store,
     assets: WebAssets,
 ) -> Result<(), String> {
     let mut limiter = FailureLimiter::default();
     loop {
-        match server.recv_timeout(Duration::from_secs(1)) {
-            Ok(Some(request)) => {
-                handle_request(
-                    request,
-                    &key,
-                    &store,
-                    &assets,
-                    crate::unix_now_ms(),
-                    &mut limiter,
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                return Err(format!("web listener error: {error}"));
-            }
-        }
+        let (stream, _) = listener
+            .accept()
+            .map_err(|error| format!("web listener error: {error}"))?;
+        handle_connection(
+            stream,
+            &key,
+            &store,
+            &assets,
+            crate::unix_now_ms(),
+            &mut limiter,
+        );
     }
 }
 
-/// Testable loop with a stop flag and fixed hub time.
 #[cfg(test)]
 fn serve_web_until(
-    server: &Server,
+    listener: &TcpListener,
     stop: &AtomicBool,
     key: &[u8; 32],
     store: &Store,
     assets: &WebAssets,
     now_ms: u64,
 ) {
+    listener.set_nonblocking(true).unwrap();
     let mut limiter = FailureLimiter::default();
     while !stop.load(Ordering::Relaxed) {
-        match server.recv_timeout(Duration::from_millis(20)) {
-            Ok(Some(request)) => handle_request(request, key, store, assets, now_ms, &mut limiter),
-            Ok(None) => {}
+        match listener.accept() {
+            Ok((stream, _)) => handle_connection(stream, key, store, assets, now_ms, &mut limiter),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             Err(error) => {
                 eprintln!("nest-hub: web listener error: {error}");
                 break;
@@ -406,7 +594,6 @@ mod tests {
     use std::thread;
     use std::time::Duration;
     use tempfile::TempDir;
-    use tiny_http::Server;
 
     const NOW: u64 = 1_700_000_000_000;
     const KEY: [u8; 32] = [7u8; 32];
@@ -525,15 +712,15 @@ mod tests {
         now_ms: u64,
         test: impl FnOnce(SocketAddr) -> T + Send + 'static,
     ) -> T {
-        let server = Server::http("127.0.0.1:0").unwrap();
-        let addr = server.server_addr().to_ip().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_for_client = Arc::clone(&stop);
         let handle = thread::spawn(move || {
             let _guard = StopGuard(stop_for_client);
             test(addr)
         });
-        serve_web_until(&server, &stop, &key, store, assets, now_ms);
+        serve_web_until(&listener, &stop, &key, store, assets, now_ms);
         handle.join().unwrap()
     }
 
@@ -634,6 +821,15 @@ mod tests {
                 &body,
             );
             assert_eq!(malformed.status, 401);
+
+            let whitespace = http(
+                addr,
+                "POST",
+                "/api/sync",
+                &auth_headers(&format!("Bearer \t{key_hex}")),
+                &body,
+            );
+            assert_eq!(whitespace.status, 401);
 
             let duplicate = http_with_duplicate_header(
                 addr,

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The HTTP hub binary: parse the command line, open the key and store, and serve the PWA.
 
+use std::net::TcpListener;
 use std::process::ExitCode;
 
 use nest_core::Store;
 use nest_hub::web::{WebAssets, serve_web};
 use nest_hub::{Command, encode_key, generate_key, parse_args, read_key_file};
-use tiny_http::Server;
 
 fn main() -> ExitCode {
     match run() {
@@ -38,10 +38,13 @@ fn run() -> Result<(), String> {
                 format!("cannot open data directory {}: {error}", data_dir.display())
             })?;
             let assets = WebAssets::open(&web_root)?;
-            let server = Server::http(&listen)
+            let listener = TcpListener::bind(&listen)
                 .map_err(|error| format!("cannot serve web on {listen}: {error}"))?;
-            eprintln!("nest-hub: serving PWA and API on {}", server.server_addr());
-            serve_web(server, key, store, assets)
+            let bound = listener
+                .local_addr()
+                .map_err(|error| format!("cannot read web listening address: {error}"))?;
+            eprintln!("nest-hub: serving PWA and API on {bound}");
+            serve_web(listener, key, store, assets)
         }
     }
 }

@@ -7,6 +7,9 @@ source scripts/lib.sh
 target="${TARGET:-aarch64-unknown-linux-gnu}"
 out="${OUT_DIR:-dist/pi}"
 stage="$out/nest-hub-$APP_VERSION-$target"
+if [ "$target" = "aarch64-unknown-linux-gnu" ]; then
+  export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="${CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER:-aarch64-linux-gnu-gcc}"
+fi
 
 rustup target list --installed | grep -qx "$target" || {
   echo "missing Rust target $target; run: rustup target add $target" >&2
@@ -27,5 +30,6 @@ fi
 
 tarball="$out/$APP_BIN-$APP_VERSION-$target.tar.gz"
 tar -C "$out" -czf "$tarball" "$(basename "$stage")"
+sha256sum "$tarball" > "$tarball.sha256"
 echo "staged $stage"
 echo "wrote $tarball"
