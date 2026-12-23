@@ -1,0 +1,18 @@
+{
+  "name": "Nest PWA Spike",
+  "short_name": "Nest",
+  "description": "Local-first Nest spike served by nest-hub.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#2b5fd9",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
