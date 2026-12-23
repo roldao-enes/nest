@@ -14,6 +14,7 @@ files=(
   docs/pi-pwa.md
   docs/threat-model.md
   docs/browser-compatibility.md
+  docs/how-to-run.md
   web/README.md
 )
 
