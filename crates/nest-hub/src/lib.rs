@@ -7,26 +7,14 @@
 
 pub mod web;
 
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nest_core::{Household, Store};
-use nest_sync::{SyncError, serve_one};
 
 /// The command line help text, shown alongside argument errors.
-pub const USAGE: &str = "usage: nest-hub --listen <addr> --data-dir <dir> --key-file <file>\n       \
-     nest-hub --listen <addr> --data-dir <dir> --key-file <file> --web-listen <addr> --web-root <dir>\n       \
-     nest-hub --new-key";
-
-/// Optional same-origin HTTP serving configuration.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WebConfig {
-    /// The address the HTTP server binds to.
-    pub listen: String,
-    /// The directory whose files are served at `/`.
-    pub root: PathBuf,
-}
+pub const USAGE: &str = "usage: nest-hub --listen <addr> --data-dir <dir> --key-file <file> --web-root <dir>\n       \
+      nest-hub --new-key";
 
 /// What the command line asked the hub to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +26,7 @@ pub enum Command {
         listen: String,
         data_dir: PathBuf,
         key_file: PathBuf,
-        web: Option<WebConfig>,
+        web_root: PathBuf,
     },
 }
 
@@ -63,7 +51,6 @@ where
     let mut listen = None;
     let mut data_dir = None;
     let mut key_file = None;
-    let mut web_listen = None;
     let mut web_root = None;
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -71,7 +58,6 @@ where
             "--listen" => &mut listen,
             "--data-dir" => &mut data_dir,
             "--key-file" => &mut key_file,
-            "--web-listen" => &mut web_listen,
             "--web-root" => &mut web_root,
             other => return Err(format!("unknown argument {other:?}\n{USAGE}")),
         };
@@ -86,24 +72,12 @@ where
     let listen = listen.ok_or_else(|| format!("missing --listen\n{USAGE}"))?;
     let data_dir = data_dir.ok_or_else(|| format!("missing --data-dir\n{USAGE}"))?;
     let key_file = key_file.ok_or_else(|| format!("missing --key-file\n{USAGE}"))?;
-    let web = match (web_listen, web_root) {
-        (None, None) => None,
-        (Some(listen), Some(root)) => Some(WebConfig {
-            listen,
-            root: PathBuf::from(root),
-        }),
-        (Some(_), None) => {
-            return Err(format!("--web-listen requires --web-root\n{USAGE}"));
-        }
-        (None, Some(_)) => {
-            return Err(format!("--web-root requires --web-listen\n{USAGE}"));
-        }
-    };
+    let web_root = web_root.ok_or_else(|| format!("missing --web-root\n{USAGE}"))?;
     Ok(Command::Serve {
         listen,
         data_dir: PathBuf::from(data_dir),
         key_file: PathBuf::from(key_file),
-        web,
+        web_root: PathBuf::from(web_root),
     })
 }
 
@@ -182,37 +156,6 @@ fn handle_household(store: &Store, client: Household, now_ms: u64) -> Result<Hou
     Ok(household)
 }
 
-/// Serve one connection on `listener`: authenticate, receive the client's household, check
-/// its clock against `now_ms`, merge, save, and reply. The timeout covers the exchange
-/// after the connection is accepted.
-pub fn run_once(
-    listener: &TcpListener,
-    key: &[u8; 32],
-    store: &Store,
-    now_ms: u64,
-    timeout: Duration,
-) -> Result<(), SyncError> {
-    let mut handle = |client: Household| handle_household(store, client, now_ms);
-    serve_one(listener, key, timeout, &mut handle)
-}
-
-/// Serve connections one at a time forever. Each connection is checked against the hub's
-/// clock when the client's household has arrived, so a hub idle for days still accepts a
-/// correctly set phone. Every failed connection is logged to stderr and the loop continues.
-pub fn serve_forever(
-    listener: &TcpListener,
-    key: &[u8; 32],
-    store: &Store,
-    timeout: Duration,
-) -> ! {
-    loop {
-        let mut handle = |client: Household| handle_household(store, client, unix_now_ms());
-        if let Err(error) = serve_one(listener, key, timeout, &mut handle) {
-            eprintln!("nest-hub: dropped connection: {error}");
-        }
-    }
-}
-
 fn unix_now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -263,82 +206,68 @@ mod tests {
     }
 
     #[test]
-    fn parse_args_parses_serve_flags_in_any_order() {
+    fn parse_args_parses_http_serve_flags_in_any_order() {
         let cmd = parse_args([
             "--key-file".into(),
             "/etc/nest-hub.key".into(),
             "--listen".into(),
-            "0.0.0.0:7878".into(),
-            "--data-dir".into(),
-            "/var/lib/nest-hub".into(),
-        ])
-        .unwrap();
-        assert_eq!(
-            cmd,
-            Command::Serve {
-                listen: "0.0.0.0:7878".into(),
-                data_dir: PathBuf::from("/var/lib/nest-hub"),
-                key_file: PathBuf::from("/etc/nest-hub.key"),
-                web: None,
-            }
-        );
-    }
-
-    #[test]
-    fn parse_args_parses_web_serving_flags() {
-        let cmd = parse_args([
-            "--listen".into(),
-            "0.0.0.0:7878".into(),
-            "--data-dir".into(),
-            "/var/lib/nest-hub".into(),
-            "--key-file".into(),
-            "/etc/nest-hub.key".into(),
-            "--web-listen".into(),
             "127.0.0.1:8787".into(),
+            "--data-dir".into(),
+            "/var/lib/nest-hub".into(),
             "--web-root".into(),
-            "web-spike".into(),
+            "/usr/local/share/nest-web".into(),
         ])
         .unwrap();
         assert_eq!(
             cmd,
             Command::Serve {
-                listen: "0.0.0.0:7878".into(),
+                listen: "127.0.0.1:8787".into(),
                 data_dir: PathBuf::from("/var/lib/nest-hub"),
                 key_file: PathBuf::from("/etc/nest-hub.key"),
-                web: Some(WebConfig {
-                    listen: "127.0.0.1:8787".into(),
-                    root: PathBuf::from("web-spike"),
-                }),
+                web_root: PathBuf::from("/usr/local/share/nest-web"),
             }
         );
     }
 
     #[test]
-    fn parse_args_requires_both_web_flags_and_rejects_duplicates() {
+    fn parse_args_rejects_old_split_web_flags() {
+        assert!(
+            parse_args([
+                "--listen".into(),
+                "127.0.0.1:8787".into(),
+                "--data-dir".into(),
+                "/d".into(),
+                "--key-file".into(),
+                "/k".into(),
+                "--web-listen".into(),
+                "127.0.0.1:8788".into(),
+                "--web-root".into(),
+                "web".into(),
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn parse_args_requires_web_root_and_rejects_duplicates() {
         let base = [
             "--listen".into(),
-            "0.0.0.0:7878".into(),
+            "127.0.0.1:8787".into(),
             "--data-dir".into(),
             "/d".into(),
             "--key-file".into(),
             "/k".into(),
         ];
         let mut missing_root = base.to_vec();
-        missing_root.extend(["--web-listen".into(), "127.0.0.1:8787".into()]);
+        missing_root.extend(["--listen".into(), "127.0.0.1:8788".into()]);
         assert!(parse_args(missing_root).is_err());
-
-        let mut missing_listen = base.to_vec();
-        missing_listen.extend(["--web-root".into(), "web-spike".into()]);
-        assert!(parse_args(missing_listen).is_err());
 
         let mut duplicate = base.to_vec();
         duplicate.extend([
-            "--web-listen".into(),
-            "127.0.0.1:8787".into(),
-            "--web-listen".into(),
-            "127.0.0.1:8788".into(),
             "--web-root".into(),
-            "web-spike".into(),
+            "web".into(),
+            "--web-root".into(),
+            "other-web".into(),
         ]);
         assert!(parse_args(duplicate).is_err());
     }
@@ -346,12 +275,12 @@ mod tests {
     #[test]
     fn parse_args_rejects_missing_unknown_or_duplicate_flags() {
         assert!(parse_args(std::iter::empty::<String>()).is_err());
-        assert!(parse_args(["--listen".into(), "0.0.0.0:7878".into()]).is_err());
+        assert!(parse_args(["--listen".into(), "127.0.0.1:8787".into()]).is_err());
         assert!(parse_args(["--listen".into()]).is_err());
         assert!(
             parse_args([
                 "--listen".into(),
-                "0.0.0.0:7878".into(),
+                "127.0.0.1:8787".into(),
                 "--data-dir".into(),
                 "/d".into(),
                 "--key-file".into(),

@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Temporary same-origin HTTP adapter used by the local PWA spike.
 
+use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read};
-use std::net::TcpListener;
+use std::io::{Cursor, Read};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use nest_core::{Household, Store};
-use nest_sync::serve_connected;
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 
-/// Largest `/api/sync` body accepted by the temporary browser adapter.
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Largest `/api/sync` body accepted by the browser adapter.
 pub const MAX_WEB_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_AUTH_FAILURES: u32 = 5;
+const AUTH_FAILURE_WINDOW: Duration = Duration::from_secs(60);
 
 /// Static files served by the hub, constrained to the canonical web root.
 #[derive(Debug, Clone)]
@@ -110,6 +114,20 @@ fn header(name: &'static str, value: &'static str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static response header is ASCII")
 }
 
+fn add_security_headers(response: Response<Cursor<Vec<u8>>>) -> Response<Cursor<Vec<u8>>> {
+    response
+        .with_header(header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        ))
+        .with_header(header("Referrer-Policy", "no-referrer"))
+        .with_header(header("X-Frame-Options", "DENY"))
+        .with_header(header(
+            "Permissions-Policy",
+            "camera=(), geolocation=(), microphone=()",
+        ))
+}
+
 fn respond(
     request: Request,
     status: u16,
@@ -117,11 +135,13 @@ fn respond(
     cache_control: &'static str,
     body: Vec<u8>,
 ) {
-    let response = Response::from_data(body)
-        .with_status_code(StatusCode(status))
-        .with_header(header("Content-Type", content_type))
-        .with_header(header("Cache-Control", cache_control))
-        .with_header(header("X-Content-Type-Options", "nosniff"));
+    let response = add_security_headers(
+        Response::from_data(body)
+            .with_status_code(StatusCode(status))
+            .with_header(header("Content-Type", content_type))
+            .with_header(header("Cache-Control", cache_control))
+            .with_header(header("X-Content-Type-Options", "nosniff")),
+    );
     if let Err(error) = request.respond(response) {
         eprintln!("nest-hub: cannot send web response: {error}");
     }
@@ -140,20 +160,68 @@ fn respond_error(request: Request, status: u16, message: &str) {
     );
 }
 
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (&left, &right) in left.iter().zip(right) {
+        difference |= left ^ right;
+    }
+    difference == 0
+}
+
 fn is_authorized(headers: &[Header], key: &[u8; 32]) -> bool {
-    let Some(header) = headers
+    let mut authorization = headers
         .iter()
-        .find(|header| header.field.equiv("Authorization"))
-    else {
+        .filter(|header| header.field.equiv("Authorization"));
+    let Some(header) = authorization.next() else {
         return false;
     };
+    if authorization.next().is_some() {
+        return false;
+    }
     let Some((scheme, token)) = header.value.as_str().split_once(' ') else {
         return false;
     };
-    if !scheme.eq_ignore_ascii_case("bearer") {
+    if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(' ') {
         return false;
     }
-    crate::decode_key(token).is_ok_and(|provided| provided == *key)
+    crate::decode_key(token).is_ok_and(|provided| constant_time_eq(&provided, key))
+}
+
+#[derive(Debug, Default)]
+struct FailureLimiter {
+    failures: HashMap<IpAddr, (u32, Instant)>,
+}
+
+impl FailureLimiter {
+    fn entry(&mut self, address: Option<IpAddr>) -> Option<&mut (u32, Instant)> {
+        let address = address?;
+        Some(self.failures.entry(address).or_insert((0, Instant::now())))
+    }
+
+    fn allowed(&mut self, address: Option<IpAddr>) -> bool {
+        let Some(address) = address else {
+            return true;
+        };
+        let now = Instant::now();
+        let entry = self.failures.entry(address).or_insert((0, now));
+        if now.duration_since(entry.1) >= AUTH_FAILURE_WINDOW {
+            *entry = (0, now);
+        }
+        if entry.0 >= MAX_AUTH_FAILURES {
+            return false;
+        }
+        true
+    }
+
+    fn record_failure(&mut self, address: Option<IpAddr>) {
+        let Some(entry) = self.entry(address) else {
+            return;
+        };
+        entry.0 += 1;
+    }
 }
 
 fn handle_request(
@@ -162,6 +230,7 @@ fn handle_request(
     store: &Store,
     assets: &WebAssets,
     now_ms: u64,
+    limiter: &mut FailureLimiter,
 ) {
     let method = request.method().as_str().to_ascii_uppercase();
     let path = request.url().split('?').next().unwrap_or("").to_string();
@@ -185,7 +254,13 @@ fn handle_request(
                 respond_error(request, 405, "method not allowed");
                 return;
             }
+            let client_address = request.remote_addr().map(|address| address.ip());
+            if !limiter.allowed(client_address) {
+                respond_error(request, 429, "too many authentication failures");
+                return;
+            }
             if !is_authorized(request.headers(), key) {
+                limiter.record_failure(client_address);
                 respond_error(request, 401, "unauthorized");
                 return;
             }
@@ -266,97 +341,31 @@ fn handle_request(
 }
 
 /// Serve the PWA and browser API from one `tiny_http` server forever.
-pub fn serve_web(server: Server, key: [u8; 32], store: Store, assets: WebAssets) -> ! {
-    loop {
-        match server.recv_timeout(Duration::from_secs(1)) {
-            Ok(Some(request)) => {
-                handle_request(request, &key, &store, &assets, crate::unix_now_ms());
-            }
-            Ok(None) => {}
-            Err(error) => {
-                eprintln!("nest-hub: web listener error: {error}");
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
-    }
-}
-
-/// Shared state for the combined web/native serving loop.
-struct SyncContext<'a> {
-    key: &'a [u8; 32],
-    store: &'a Store,
-    assets: &'a WebAssets,
-    timeout: Duration,
-}
-
-/// Serve web/HTTP and native Noise sync requests sequentially from one thread, sharing
-/// one `Store` (the store is not `Send`, so both listeners must live on this thread).
-pub fn serve_web_and_sync(
+pub fn serve_web(
     server: Server,
-    tcp_listener: TcpListener,
     key: [u8; 32],
     store: Store,
     assets: WebAssets,
-    timeout: Duration,
 ) -> Result<(), String> {
-    let context = SyncContext {
-        key: &key,
-        store: &store,
-        assets: &assets,
-        timeout,
-    };
-    serve_combined_until(
-        &server,
-        &tcp_listener,
-        &AtomicBool::new(false),
-        &context,
-        crate::unix_now_ms,
-    )
-}
-
-fn serve_combined_until(
-    server: &Server,
-    tcp_listener: &TcpListener,
-    stop: &AtomicBool,
-    context: &SyncContext<'_>,
-    now: impl Fn() -> u64,
-) -> Result<(), String> {
-    tcp_listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("cannot poll the sync listener: {error}"))?;
-    while !stop.load(Ordering::Relaxed) {
-        match server.recv_timeout(Duration::from_millis(10)) {
+    let mut limiter = FailureLimiter::default();
+    loop {
+        match server.recv_timeout(Duration::from_secs(1)) {
             Ok(Some(request)) => {
-                handle_request(request, context.key, context.store, context.assets, now())
+                handle_request(
+                    request,
+                    &key,
+                    &store,
+                    &assets,
+                    crate::unix_now_ms(),
+                    &mut limiter,
+                );
             }
             Ok(None) => {}
             Err(error) => {
-                eprintln!("nest-hub: web listener error: {error}");
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
-        match tcp_listener.accept() {
-            Ok((stream, _)) => {
-                if let Err(error) = stream.set_nonblocking(false) {
-                    eprintln!("nest-hub: cannot configure sync connection: {error}");
-                    continue;
-                }
-                let mut handle =
-                    |client: Household| crate::handle_household(context.store, client, now());
-                if let Err(error) =
-                    serve_connected(stream, context.key, context.timeout, &mut handle)
-                {
-                    eprintln!("nest-hub: dropped connection: {error}");
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-            Err(error) => {
-                eprintln!("nest-hub: sync listener error: {error}");
-                thread::sleep(Duration::from_millis(50));
+                return Err(format!("web listener error: {error}"));
             }
         }
     }
-    Ok(())
 }
 
 /// Testable loop with a stop flag and fixed hub time.
@@ -369,9 +378,10 @@ fn serve_web_until(
     assets: &WebAssets,
     now_ms: u64,
 ) {
+    let mut limiter = FailureLimiter::default();
     while !stop.load(Ordering::Relaxed) {
         match server.recv_timeout(Duration::from_millis(20)) {
-            Ok(Some(request)) => handle_request(request, key, store, assets, now_ms),
+            Ok(Some(request)) => handle_request(request, key, store, assets, now_ms, &mut limiter),
             Ok(None) => {}
             Err(error) => {
                 eprintln!("nest-hub: web listener error: {error}");
@@ -389,7 +399,7 @@ mod tests {
     use nest_core::model::{RecordId, TaskDraft};
     use nest_core::{Household, Store};
     use std::io::{Read, Write};
-    use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+    use std::net::{Shutdown, SocketAddr, TcpStream};
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -422,6 +432,24 @@ mod tests {
             raw.push_str(&format!("{name}: {value}\r\n"));
         }
         raw.push_str("\r\n");
+        let mut message = raw.into_bytes();
+        message.extend_from_slice(body);
+        raw_http(addr, &message)
+    }
+
+    fn http_with_duplicate_header(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        name: &str,
+        first: &str,
+        second: &str,
+        body: &[u8],
+    ) -> Response {
+        let raw = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n{name}: {first}\r\n{name}: {second}\r\nContent-Type: application/json\r\n\r\n",
+            body.len()
+        );
         let mut message = raw.into_bytes();
         message.extend_from_slice(body);
         raw_http(addr, &message)
@@ -536,6 +564,11 @@ mod tests {
             assert_eq!(health.status, 200);
             assert!(health.body.contains("\"status\":\"ok\""));
             assert!(health.headers.contains("content-type: application/json"));
+            assert!(health.headers.contains("cache-control: no-store"));
+            assert!(health.headers.contains("content-security-policy:"));
+            assert!(health.headers.contains("referrer-policy: no-referrer"));
+            assert!(health.headers.contains("x-frame-options: deny"));
+            assert!(health.headers.contains("permissions-policy:"));
             assert!(!health.headers.contains("access-control-allow-origin"));
 
             let index = http(addr, "GET", "/", &[], &[]);
@@ -602,6 +635,17 @@ mod tests {
             );
             assert_eq!(malformed.status, 401);
 
+            let duplicate = http_with_duplicate_header(
+                addr,
+                "POST",
+                "/api/sync",
+                "Authorization",
+                &format!("Bearer {key_hex}"),
+                "Bearer not-a-key",
+                &body,
+            );
+            assert_eq!(duplicate.status, 401);
+
             let wrong = http(
                 addr,
                 "POST",
@@ -642,6 +686,42 @@ mod tests {
             before,
             "rejected requests must leave the hub file untouched"
         );
+    }
+
+    #[test]
+    fn repeated_authentication_failures_are_throttled() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let assets_dir = asset_root(&[]);
+        let assets = WebAssets::open(assets_dir.path()).unwrap();
+        let body = serde_json::to_vec(&Household::default()).unwrap();
+
+        with_server(KEY, &store, &assets, NOW, move |addr| {
+            for _ in 0..5 {
+                assert_eq!(
+                    http(
+                        addr,
+                        "POST",
+                        "/api/sync",
+                        &auth_headers("Bearer wrong"),
+                        &body
+                    )
+                    .status,
+                    401
+                );
+            }
+            assert_eq!(
+                http(
+                    addr,
+                    "POST",
+                    "/api/sync",
+                    &auth_headers("Bearer wrong"),
+                    &body
+                )
+                .status,
+                429
+            );
+        });
     }
 
     #[test]
@@ -703,53 +783,6 @@ mod tests {
         assert_eq!(merged_again.live_tasks()[0].1.title, "buy milk");
         let saved = store.load_household().unwrap();
         assert_eq!(saved.live_tasks()[0].1.title, "buy milk");
-    }
-
-    #[test]
-    fn combined_server_serves_native_and_web_sync_from_one_store() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).unwrap();
-        let assets_dir = asset_root(&[]);
-        let assets = WebAssets::open(assets_dir.path()).unwrap();
-        let web_server = Server::http("127.0.0.1:0").unwrap();
-        let web_addr = web_server.server_addr().to_ip().unwrap();
-        let tcp_listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let tcp_addr = tcp_listener.local_addr().unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_for_client = Arc::clone(&stop);
-
-        let client_handle = thread::spawn(move || {
-            let _guard = StopGuard(stop_for_client);
-            let native = client_household(NOW, "native task");
-            let reply =
-                nest_sync::request(&tcp_addr.to_string(), &KEY, &native, Duration::from_secs(2))
-                    .unwrap();
-            assert_eq!(reply.live_tasks()[0].1.title, "native task");
-
-            let key_hex = encode_key(&KEY);
-            let empty = serde_json::to_vec(&Household::default()).unwrap();
-            let response = http(
-                web_addr,
-                "POST",
-                "/api/sync",
-                &auth_headers(&format!("Bearer {key_hex}")),
-                &empty,
-            );
-            assert_eq!(response.status, 200);
-            serde_json::from_str::<Household>(&response.body).unwrap()
-        });
-
-        let context = SyncContext {
-            key: &KEY,
-            store: &store,
-            assets: &assets,
-            timeout: Duration::from_secs(2),
-        };
-        serve_combined_until(&web_server, &tcp_listener, &stop, &context, || NOW).unwrap();
-        let merged = client_handle.join().unwrap();
-        assert_eq!(merged.live_tasks()[0].1.title, "native task");
-        let saved = store.load_household().unwrap();
-        assert_eq!(saved.live_tasks()[0].1.title, "native task");
     }
 
     #[test]
