@@ -1,9 +1,9 @@
 # How to run Nest locally
 
-This guide runs the Nest HTTP hub on the current machine and lets a phone on
-the same network open the PWA.
+This guide runs both the Nest hub and its HTTPS reverse proxy on this desktop,
+then lets a phone on the same network open and install the PWA.
 
-## Start the hub
+## Start the hub on the desktop
 
 From the repository root:
 
@@ -13,7 +13,7 @@ mkdir -p .local/nest/data
 chmod 600 .local/nest/key
 ```
 
-For browser testing on this machine only, use loopback:
+Keep this command running in a terminal on the desktop:
 
 ```sh
 ./dev hub \
@@ -23,7 +23,8 @@ For browser testing on this machine only, use loopback:
   --web-root web
 ```
 
-Open <http://127.0.0.1:8787/> and enter the key:
+For a quick desktop-only check, open <http://127.0.0.1:8787/> and enter the
+key:
 
 ```sh
 cat .local/nest/key
@@ -31,8 +32,8 @@ cat .local/nest/key
 
 ## Open the PWA on a phone
 
-The hub should stay on loopback. Put Caddy in front of it so the phone reaches
-the PWA over HTTPS:
+The hub should stay on loopback. Put Caddy in front of it on the same desktop
+so the phone reaches the PWA over HTTPS:
 
 ```sh
 ./dev hub \
@@ -42,8 +43,8 @@ the PWA over HTTPS:
   --web-root web
 ```
 
-Install Caddy using your operating system's package manager, then copy the
-example configuration:
+In a second desktop terminal, install Caddy using your operating system's
+package manager, then copy the example configuration:
 
 ```sh
 cp packaging/pi/nest.Caddyfile.example .local/nest/Caddyfile
@@ -55,13 +56,28 @@ Start Caddy (binding HTTPS port 443 may require root privileges):
 sudo caddy run --config .local/nest/Caddyfile
 ```
 
-The phone and host must be on the same Wi-Fi/LAN. `nest.local` must resolve to
-the host's LAN address. Use one of these:
+Find the desktop's LAN address:
+
+```sh
+hostname -I
+```
+
+The phone and desktop must be on the same Wi-Fi/LAN. `nest.local` must resolve
+to the desktop's LAN address. Use one of these:
 
 - advertise `nest.local` with mDNS/Avahi on the host;
 - add `nest.local` to the router's local DNS;
 - use another LAN hostname and replace `nest.local` in both the Caddyfile and
   the URL below.
+
+For a browser running on the desktop itself, add this local mapping:
+
+```sh
+echo '127.0.0.1 nest.local' | sudo tee -a /etc/hosts
+```
+
+On the phone, use router DNS or mDNS/Avahi instead; the phone's `nest.local`
+entry must point to the desktop's LAN address, not `127.0.0.1`.
 
 Do not use the hub's raw `http://HOST_LAN_IP:8787/` address for installation.
 That address can display the page, but Android does not treat it as an
