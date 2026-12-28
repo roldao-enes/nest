@@ -10,11 +10,14 @@ command -v "$browser" >/dev/null || {
 }
 
 port="$((24000 + RANDOM % 10000))"
-profile="$(mktemp -d)"
-output="$(mktemp)"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+temp_dir="$(mktemp -d "$cache_dir/nest-browser-smoke.XXXXXX")"
+profile="$temp_dir/profile"
+output="$temp_dir/output"
+mkdir -p "$profile"
 cleanup() {
   if [ -n "${server_pid:-}" ]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi
-  rm -rf "$profile" "$output"
+  rm -rf "$temp_dir"
 }
 trap cleanup EXIT
 
