@@ -13,6 +13,11 @@ for file in index.html app.js model.js sw.js styles.css manifest.webmanifest ico
   [ -s "web/$file" ] || fail "missing web/$file"
 done
 
+[ -s packaging/pi/nest.Caddyfile.example ] || fail "missing packaging/pi/nest.Caddyfile.example"
+grep -q 'https://nest.local' packaging/pi/nest.Caddyfile.example || fail "Caddy hostname missing"
+grep -q 'tls internal' packaging/pi/nest.Caddyfile.example || fail "Caddy local TLS missing"
+grep -q 'reverse_proxy 127.0.0.1:8787' packaging/pi/nest.Caddyfile.example || fail "Caddy upstream missing"
+
 grep -q '<title>Nest</title>' web/index.html || fail "production title missing"
 ! grep -qi 'PWA spike\|desktop\|android\|ios' web/index.html web/app.js web/model.js web/sw.js \
   web/manifest.webmanifest || fail "stale client wording remains"
