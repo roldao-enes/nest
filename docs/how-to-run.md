@@ -73,10 +73,14 @@ The example uses Caddy's local certificate authority. Locate its root
 certificate on the host. For a system service it is commonly under
 `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`; for a
 user-run Caddy process it is commonly under
-`~/.local/share/caddy/pki/authorities/local/root.crt`. If needed, find it with:
+`~/.local/share/caddy/pki/authorities/local/root.crt`; and when Caddy is run
+with `sudo` it is commonly under
+`/root/.local/share/caddy/pki/authorities/local/root.crt`. If needed, find it
+with:
 
 ```sh
-find ~/.local/share/caddy /var/lib/caddy -name root.crt 2>/dev/null
+find ~/.local/share/caddy /var/lib/caddy /root/.local/share/caddy \
+  -name root.crt 2>/dev/null
 ```
 
 Transfer `root.crt` to the phone, open Android's security settings, choose the
