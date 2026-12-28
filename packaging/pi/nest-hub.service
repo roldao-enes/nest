@@ -1,5 +1,5 @@
 [Unit]
-Description=Nest household sync hub
+Description=Nest household PWA hub
 After=network-online.target
 Wants=network-online.target
 
@@ -7,11 +7,11 @@ Wants=network-online.target
 Type=simple
 User=nest
 Group=nest
-ExecStart=/usr/local/bin/nest-hub --listen 0.0.0.0:7878 --data-dir /var/lib/nest-hub --key-file /etc/nest-hub.key
+ExecStart=/usr/local/bin/nest-hub --listen 127.0.0.1:8787 --data-dir /var/lib/nest-hub --key-file /etc/nest-hub.key --web-root /usr/local/share/nest-web
 Restart=on-failure
 RestartSec=5
 
-# The hub only needs its data directory and its key file.
+# The hub only needs its data directory, key file, and read-only PWA assets.
 StateDirectory=nest-hub
 StateDirectoryMode=0750
 UMask=0077
@@ -20,6 +20,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/nest-hub
+ReadOnlyPaths=/usr/local/share/nest-web /etc/nest-hub.key
 
 [Install]
 WantedBy=multi-user.target

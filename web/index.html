@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#2b5fd9" />
+    <title>Nest</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icon.svg" alt="" width="36" height="36" />
+        <div>
+          <h1>Nest</h1>
+          <p>Shared household, saved locally first</p>
+        </div>
+      </div>
+      <span id="connection" class="pill" data-state="online">Online</span>
+    </header>
+
+    <main>
+       <section class="card notice" aria-label="Local-first information">
+         <p>
+           Nest is served by the same local <code>nest-hub</code> origin. Edits
+           are stored on this device first;
+          press <strong>Sync now</strong> to merge them with the hub.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="sync-heading">
+        <div class="section-head">
+          <h2 id="sync-heading">Hub connection</h2>
+          <button id="sync-button" type="button" class="primary">
+            Sync now
+          </button>
+        </div>
+        <form id="settings-form" autocomplete="off">
+          <label for="pairing-key">Pairing key</label>
+          <input
+            id="pairing-key"
+            name="pairing-key"
+            type="password"
+            inputmode="text"
+            spellcheck="false"
+            autocapitalize="none"
+            placeholder="64 hex characters"
+          />
+          <div class="row">
+            <button type="submit" class="secondary">Save key</button>
+            <span class="hint">API: <code>POST /api/sync</code> on this origin</span>
+          </div>
+        </form>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="tasks-heading">
+        <div class="section-head">
+          <h2 id="tasks-heading">Tasks</h2>
+        </div>
+        <ul id="task-list" class="record-list"></ul>
+        <form id="task-form">
+          <input id="task-id" type="hidden" />
+          <div class="grid">
+            <div class="field wide">
+              <label for="task-title">Title</label>
+              <input id="task-title" type="text" maxlength="200" />
+            </div>
+            <div class="field wide">
+              <label for="task-notes">Notes</label>
+              <textarea id="task-notes" rows="2"></textarea>
+            </div>
+            <div class="field">
+              <label for="task-due">Due</label>
+              <input id="task-due" type="date" />
+            </div>
+            <div class="field">
+              <label for="task-assignee">Person</label>
+              <select id="task-assignee">
+                <option value="">Unassigned</option>
+                <option value="A">Person A</option>
+                <option value="B">Person B</option>
+              </select>
+            </div>
+            <label class="check wide">
+              <input id="task-done" type="checkbox" />
+              Done
+            </label>
+          </div>
+          <div class="row">
+            <button id="task-submit" type="submit" class="primary">
+              Add task
+            </button>
+            <button id="task-cancel" type="button" class="secondary" hidden>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="events-heading">
+        <div class="section-head">
+          <h2 id="events-heading">Events</h2>
+        </div>
+        <ul id="event-list" class="record-list"></ul>
+        <form id="event-form">
+          <input id="event-id" type="hidden" />
+          <div class="grid">
+            <div class="field wide">
+              <label for="event-title">Title</label>
+              <input id="event-title" type="text" maxlength="200" />
+            </div>
+            <div class="field">
+              <label for="event-start">Starts</label>
+              <input id="event-start" type="datetime-local" />
+            </div>
+            <div class="field">
+              <label for="event-end">Ends</label>
+              <input id="event-end" type="datetime-local" />
+            </div>
+            <div class="field">
+              <label for="event-location">Location</label>
+              <input id="event-location" type="text" maxlength="200" />
+            </div>
+            <label class="check">
+              <input id="event-all-day" type="checkbox" />
+              All day
+            </label>
+            <div class="field wide">
+              <label for="event-notes">Notes</label>
+              <textarea id="event-notes" rows="2"></textarea>
+            </div>
+          </div>
+          <div class="row">
+            <button id="event-submit" type="submit" class="primary">
+              Add event
+            </button>
+            <button id="event-cancel" type="button" class="secondary" hidden>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer>
+      <p>Local-first household PWA. Your browser keeps a local copy and the hub merges syncs.</p>
+    </footer>
+  </body>
+</html>

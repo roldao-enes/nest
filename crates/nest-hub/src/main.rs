@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The sync hub binary: parse the command line, open the key and store, and serve forever.
+//! The HTTP hub binary: parse the command line, open the key and store, and serve the PWA.
 
 use std::net::TcpListener;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use nest_core::Store;
-use nest_hub::{Command, encode_key, generate_key, parse_args, read_key_file, serve_forever};
-
-/// How long one connection has to finish its exchange after being accepted.
-const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
+use nest_hub::web::{WebAssets, serve_web};
+use nest_hub::{Command, encode_key, generate_key, parse_args, read_key_file};
 
 fn main() -> ExitCode {
     match run() {
@@ -34,18 +31,20 @@ fn run() -> Result<(), String> {
             listen,
             data_dir,
             key_file,
+            web_root,
         } => {
             let key = read_key_file(&key_file)?;
             let store = Store::open(&data_dir).map_err(|error| {
                 format!("cannot open data directory {}: {error}", data_dir.display())
             })?;
+            let assets = WebAssets::open(&web_root)?;
             let listener = TcpListener::bind(&listen)
-                .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
+                .map_err(|error| format!("cannot serve web on {listen}: {error}"))?;
             let bound = listener
                 .local_addr()
-                .map_err(|error| format!("cannot read the listening address: {error}"))?;
-            eprintln!("nest-hub: listening on {bound}");
-            serve_forever(&listener, &key, &store, CONNECTION_TIMEOUT)
+                .map_err(|error| format!("cannot read web listening address: {error}"))?;
+            eprintln!("nest-hub: serving PWA and API on {bound}");
+            serve_web(listener, key, store, assets)
         }
     }
 }

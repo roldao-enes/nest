@@ -1,0 +1,4 @@
+https://nest.local {
+    tls internal
+    reverse_proxy 127.0.0.1:8787
+}

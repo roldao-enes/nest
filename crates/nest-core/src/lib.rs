@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Application logic with no UI and no platform code, so it is trivially testable and shared by
-//! the desktop, Android, iOS and web builds. Put your domain here; keep Slint out of this crate.
+//! the PWA and hub builds. Put your domain here; keep presentation code out of this crate.
 
 pub mod clock;
 pub mod field;
@@ -27,9 +27,8 @@ pub enum StoreError {
     },
 }
 
-/// Where the bytes of the saved state live. The app ships a file backend (desktop, Android, iOS)
-/// and the web build supplies one on the browser's `localStorage`; implement it for anything else
-/// (a database, a cloud API).
+/// Where the bytes of the saved state live. The hub supplies a file backend and the browser
+/// persists its replica in IndexedDB.
 pub trait Persist {
     /// The stored bytes, or `None` when nothing has been saved yet.
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
