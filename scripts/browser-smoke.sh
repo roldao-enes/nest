@@ -11,6 +11,7 @@ command -v "$browser" >/dev/null || {
 
 port="$((24000 + RANDOM % 10000))"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+mkdir -p "$cache_dir"
 temp_dir="$(mktemp -d "$cache_dir/nest-browser-smoke.XXXXXX")"
 profile="$temp_dir/profile"
 output="$temp_dir/output"
