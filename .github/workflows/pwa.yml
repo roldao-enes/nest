@@ -2,6 +2,7 @@ name: PWA hub
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
