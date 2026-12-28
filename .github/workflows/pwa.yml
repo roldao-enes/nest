@@ -17,7 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-gnu
-      - run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu firefox
+      - run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu
       - run: echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
       - run: ./dev check
       - run: ./dev smoke
