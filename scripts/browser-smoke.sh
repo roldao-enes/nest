@@ -37,7 +37,7 @@ done
   exit 1
 }
 
-timeout 20 "$browser" --headless --no-remote --profile "$profile" \
+timeout 20 "$browser" --headless --new-instance --no-remote --profile "$profile" \
   --screenshot "$output.png" "http://127.0.0.1:$port/"
 [ -s "$output.png" ]
 grep -q '<title>Nest</title>' web/index.html
